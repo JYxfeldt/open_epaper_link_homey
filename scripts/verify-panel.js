@@ -17,8 +17,13 @@
  * Tags in content mode 20 mirror another tag and pick the change up on their own
  * schedule, so every mirror of the given tag is checked too.
  *
+ * A board that rewrites itself on a schedule is briefly "behind" straight after
+ * every write, so a panel counts as current when its framebuffer is no more than
+ * --tolerance minutes older than the template. The default of 15 matches a
+ * quarter-hourly board: anything older than that has missed a whole cycle.
+ *
  * Usage:
- *   node scripts/verify-panel.js <ap-host> <mac> [--wait <minutes>]
+ *   node scripts/verify-panel.js <ap-host> <mac> [--wait <minutes>] [--tolerance <minutes>]
  *
  * Exits 0 when every panel is current, 1 when one is still stale.
  */
@@ -34,6 +39,8 @@ const AP = process.argv[2];
 const MAC = (process.argv[3] || '').toUpperCase();
 const waitIdx = process.argv.indexOf('--wait');
 const WAIT_MIN = waitIdx > -1 ? Number(process.argv[waitIdx + 1]) : 0;
+const tolIdx = process.argv.indexOf('--tolerance');
+const TOLERANCE_MIN = tolIdx > -1 ? Number(process.argv[tolIdx + 1]) : 15;
 
 const { log } = console;
 function sleep(ms) {
@@ -131,17 +138,18 @@ async function main() {
     // eslint-disable-next-line no-await-in-loop
     const tpl = await get(`/current/${MAC}.json?${Date.now()}`);
     const stored = JSON.parse(tpl.body.toString('utf8'));
-    log(`template stored ${clock(tpl.etag)}  (${stored.length} elements)`);
+    log(`template stored ${clock(tpl.etag)}  (${stored.length} elements, tolerance ${TOLERANCE_MIN} min)`);
 
     stale = [];
     for (const t of targets) {
       // eslint-disable-next-line no-await-in-loop
       const r = await inspect(t.mac, tagType);
-      const lag = Math.round((tpl.etag - r.rendered) / 60);
-      const ok = r.rendered >= tpl.etag;
+      const lagMin = (tpl.etag - r.rendered) / 60;
+      const ok = lagMin <= TOLERANCE_MIN;
       if (!ok) stale.push(t.alias);
       log(`  ${ok ? 'OK   ' : 'STALE'} ${t.alias.padEnd(22)} rendered ${clock(r.rendered)}`
-        + `${ok ? '' : ` (${lag} min behind)`}  ${String(r.bytes).padStart(5)} B  bpp=${r.bpp}  red px ${r.red}`);
+        + `  ${Math.max(0, Math.round(lagMin))} min behind  ${String(r.bytes).padStart(5)} B`
+        + `  bpp=${r.bpp}  red px ${r.red}`);
     }
 
     if (!stale.length || Date.now() >= deadline) break;
