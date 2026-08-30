@@ -15,7 +15,7 @@
     {
       "type": "device",
       "name": "Id",
-      "filter": "driver_id=solum-29|solum-154|newton-m3-29|solum-42|m2-29-uc8151|m2-74",  
+      "filter": "driver_id=acep-4-01-c1|ble-epd-bwr-2-9-silabs-bd|ble-tft-128x128-e4|bwry-example-c0|chroma-7-4-80|chroma-aeon-74-7-4-81|chroma29-2-9-82|chroma42-4-2-83|gdem1085z51-10-85-e3|gicisky-ble-epd-bw-2-13-b0|gicisky-ble-epd-bw-2-9-b2|gicisky-ble-epd-bwr-2-13-b1|gicisky-ble-epd-bwr-2-9-b3|gicisky-ble-epd-bwr-4-2-b5|gicisky-ble-tft-2-13-ba|hd150-5-83-bwr-50|hs-2-00-bwy-67|hs-2-13-bwr-high-res-71|hs-2-9-highres-70|hs-bw-2-13-54|hs-bw-2-13-lowres-5a|hs-bw-3-5-62|hs-bwr-2-13-55|hs-bwr-2-66-56|hs-bwr-3-5-61|hs-bwr-5-83-6a|hs-bwry-2-00-6c|hs-bwry-2-60-6f|hs-bwry-2-9-6e|hs-bwry-3-5-6d|hs-bwry-7-5-6b|hs-bwy-3-46-68|hs-bwy-3-5-60|hs-bwy-7-5-66|lilygo-tpanel-4-e2|m2-2-2-03|m2-2-6-04|m2-2-7-22|m2-29-uc8151|m2-4-2-uc-12|m2-7-5-bw-26|m2-74|m3-1-3-peghook-43|m3-1-6-200px-bwry-4a|m3-1-6-200px-bwry-91|m3-1-6-30|m3-1-6-bwry-28|m3-11-6-37|m3-11-6-bwry-4d|m3-12-2-2d|m3-2-2-31|m3-2-2-bw-46|m3-2-2-bwry-4b|m3-2-2-lite-45|m3-2-4-bwry-29|m3-2-6-32|m3-2-6-bw-4e|m3-2-6-bwry-4f|m3-2-7-47|m3-2-9-bw-40|m3-2-9-bwry-2b|m3-3-0-bwry-2a|m3-3-5-bwry-rtl-53|m3-4-2-34|m3-4-2-bwry-90|m3-4-2-bwy-3c|m3-4-3-2f|m3-4-3-bwry-2c|m3-5-81-bw-44|m3-5-81-bwr-48|m3-5-81-v2-bwr-49|m3-5-85-41|m3-5-85-bw-42|m3-6-0-35|m3-7-5-36|m3-7-5-bwry-4c|m3-8-2-bwry-38|m3-9-7-2e|newton-m3-29|opticon-2-2-06|opticon-2-9-07|opticon-4-2-08|opticon-7-5-09|solum-154|solum-29|solum-42|spectra-7-3-c2|st-gm29mt1-2-9-27|st-gm29xxf-2-9-21|tag|tft-160x80-e1|tft-240x320-e5|tft-320x172-e0|tlsr-bw-2-13-58|tlsr-bw-2-13-69|tlsr-bwr-1-54-57|tlsr-bwr-2-13-59|tlsr-bwr-4-2-63",  
       "placeholder": {
         "en": "0000000000000000",
         "nl": "0000000000000000"
