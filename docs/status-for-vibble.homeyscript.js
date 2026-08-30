@@ -33,11 +33,15 @@ const hhmm = d => d.toLocaleTimeString('sv-SE', {
 });
 
 const devices = await Homey.devices.getDevices();
-function cap(id, c) {
+function capObj(id, c) {
   const d = devices[id];
   if (!d || !d.capabilitiesObj || !d.capabilitiesObj[c]) return null;
-  const v = d.capabilitiesObj[c].value;
-  return (v === undefined) ? null : v;
+  return d.capabilitiesObj[c];
+}
+function cap(id, c) {
+  const o = capObj(id, c);
+  if (!o) return null;
+  return (o.value === undefined) ? null : o.value;
 }
 
 // ---- temperatures -------------------------------------------------------
@@ -94,23 +98,35 @@ const hi = one(median(maxima)), lo = one(median(minima));
 const outdoor = (hi === null || lo === null) ? '-' : hi + '/' + lo;
 
 // ---- appliances ---------------------------------------------------------
-// Home Connect exposes no state capability, only a remaining time and a
-// progress string, both null when the machine is idle. These four states are
-// everything the data supports.
+// Home Connect exposes no state capability here, only a remaining time and a
+// progress string. Observed on a dryer that was actually running:
+//
+//   remaining_time  "40:00" -> "39:00", updated every minute
+//   progress        "0%", frozen at the moment the programme started
+//
+// and on a dishwasher that was merely selected:
+//
+//   remaining_time  "150:00", untouched for 21 hours
+//
+// So progress is useless on this installation, and what separates a running
+// machine from a selected one is whether remaining_time is still being written.
 const WASH = '1fd74279-7b1d-49fd-8844-5e4b7d6ba680';
 const DRY  = 'd715027b-f2f4-4fdb-8067-2a70e17b28c8';
 const DISH = 'ba61b0a6-8bb6-44f3-8d5a-530e1346660c';
 
+// A running machine writes remaining_time about once a minute, so anything this
+// old means the value is a leftover from a selection that was never started.
+const FRESH_MS = 20 * 60 * 1000;
+
 function appliance(id) {
-  const rt = cap(id, 'bshc_string.remaining_time');
-  const pr = cap(id, 'bshc_string.progress');
-  if (!rt) return 'Ingen körning';
+  const rt = capObj(id, 'bshc_string.remaining_time');
+  if (!rt || rt.value === null || rt.value === undefined || rt.value === '') return 'Ingen körning';
   // "150:00" is minutes:seconds
-  const mins = parseInt(String(rt).split(':')[0], 10);
+  const mins = parseInt(String(rt.value).split(':')[0], 10);
   if (!isFinite(mins)) return 'Ingen körning';
-  const pct = parseInt(String(pr || '0'), 10) || 0;
   if (mins <= 0) return 'Färdig';
-  if (pct <= 0) return 'Vald, ej startad';
+  const age = Date.now() - new Date(rt.lastUpdated).getTime();
+  if (!isFinite(age) || age > FRESH_MS) return 'Vald, ej startad';
   return 'Klar ' + hhmm(new Date(Date.now() + mins * 60000));
 }
 

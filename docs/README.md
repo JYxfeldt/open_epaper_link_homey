@@ -14,6 +14,12 @@ What it does:
 
 - reads the temperatures, heat pumps and Home Connect appliances straight from
   the device capabilities
+- tells a running appliance from a merely selected one by whether
+  `bshc_string.remaining_time` is still being written, not by
+  `bshc_string.progress`; measured on a dryer mid-programme, progress froze at
+  "0%" when the programme started while remaining_time counted down once a
+  minute, and a dishwasher that was only selected still held a 21-hour-old
+  remaining_time
 - derives the 24 h outdoor max/min as the median across three independent
   outdoor sources, so one flaky sensor cannot skew it
 - flags cold storage outside its limits (fridge at or above 7 °C, freezer warmer
