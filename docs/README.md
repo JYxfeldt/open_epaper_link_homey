@@ -5,10 +5,22 @@ app itself. `.homeyignore` keeps this folder out of the app package.
 
 ## status-for-vibble.homeyscript.js
 
-The HomeyScript that builds the JSON template for the "Status för Vibble" board
-on the 400x300 BWR panel (`F5CACAC83E325D41`, Homey device `809ba0dd`). It lives
-inside a flow card in the Advanced Flow of the same name; this copy exists so the
-logic is versioned somewhere other than the Homey database.
+The HomeyScript that builds the JSON templates for the "Status för Vibble"
+screens. The board is split across four panels, and one script serves all of them
+so the thresholds and the appliance rules cannot drift apart between copies; the
+first argument field picks the screen. It lives inside four flow cards in the
+Advanced Flow of the same name, one per screen; this copy exists so the logic is
+versioned somewhere other than the Homey database.
+
+| Screen | Panel | MAC | Canvas | Contents | Written |
+|---|---|---|---|---|---|
+| 9  | Display 9  | `0000057CCBB6B294` | 384x168 | namnsdag, post, sopor | 04:00 daily |
+| 10 | Display 10 | `000004F16309B296` | 384x168 | temperatures, heat pumps, outdoor 24 h | every 15 min |
+| 11 | Display 11 | `8506bfa0` device, `000004F01C38B29D` | 384x168 | appliances, cold storage | on change |
+| 14 | Display 14 | `F5CACAC83E325D41` | 400x300 | everything, as a summary | hourly and on change |
+
+The three small panels are M3 2.9" with `rotatebuffer=3`: the framebuffer is
+stored portrait and the AP turns it, so the templates are written in landscape.
 
 What it does:
 

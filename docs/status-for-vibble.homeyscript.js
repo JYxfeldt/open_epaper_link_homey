@@ -1,28 +1,26 @@
-// Builds the complete OpenEPaperLink JSON template for the "Status för Vibble"
-// board. Everything that needs computing is done here, because a static JSON
-// template can only substitute tokens - it cannot branch, format times, or
-// grow a variable number of rows.
+// Builds the OpenEPaperLink JSON template for one of the "Status för Vibble"
+// screens. Everything that needs computing is done here, because a static JSON
+// template can only substitute tokens - it cannot branch, format times, or grow
+// a variable number of rows.
 //
-// Argument: six fields separated by "|"
-//   0 namnsdag 1, 1 namnsdag 2, 2 dagar till post, 3 postdatum,
-//   4 sopor idag (etikett), 5 sopor imorgon (etikett)
+// One script serves all four screens so the thresholds and the appliance rules
+// cannot drift apart between copies. The first argument field picks the screen.
+//
+// Argument: seven fields separated by "|"
+//   0 screen: "9" | "10" | "11" | "14"
+//   1 namnsdag 1, 2 namnsdag 2, 3 dagar till post, 4 postdatum,
+//   5 sopor idag (etikett), 6 sopor imorgon (etikett)
+// Fields 1-6 are only read by screens 9 and 14.
 
 const BLACK = 1, RED = 2;
-const HDR = 'bahnschrift30', F = 't0_14b_tf';
-// Column geometry. The panel is 400x300. LV..DIV is only 78 px wide, so left
-// column values have to stay short.
-const LL = 10, LV = 100, DIV = 178, RL = 188, RV = 252;
-// Deviation rows live in the right column, under the Kyl/frys summary.
-const DEV_NAME = RL, DEV_TEMP = 300, DEV_Y0 = 174, DEV_STEP = 20, DEV_MAX = 3;
-// "Status för Vibble" measures 219 px in bahnschrift30 with a 2 px left bearing.
-const TITLE = 'Status för Vibble', TITLE_X = 88;
-const LINE_TOP = 38, LINE_BOT = 232;
+const BIG = 'bahnschrift30', MID = 'bahnschrift20', F = 't0_14b_tf';
 
 const A = (args[0] || '').split('|');
 const pick = i => (A[i] || '').trim();
+const SCREEN = pick(0) || '14';
 
-// HomeyScript runs in UTC, so every clock time on the board has to be formatted
-// in Homey's own timezone or it reads two hours early in the summer.
+// HomeyScript runs in UTC, so every clock time on a board has to be formatted in
+// Homey's own timezone or it reads two hours early in the summer.
 let TZ = 'Europe/Stockholm';
 try {
   const info = await Homey.system.getInfo();
@@ -31,6 +29,7 @@ try {
 const hhmm = d => d.toLocaleTimeString('sv-SE', {
   timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: false,
 });
+const stamp = hhmm(new Date());
 
 const devices = await Homey.devices.getDevices();
 function capObj(id, c) {
@@ -61,9 +60,9 @@ const pump = id => {
 
 // ---- outdoor max/min over 24 h ------------------------------------------
 // Three independent outdoor sources; the median of their maxima and of their
-// minima, so one flaky sensor cannot skew the figure. Knolls grund is a sea
-// buoy (water temperature) and the Trafikverket "Fjärryta" feed has been stuck
-// at 0 since 2024, so neither is used.
+// minima, so one flaky sensor cannot skew the figure. Knolls grund is a sea buoy
+// (water temperature) and the Trafikverket "Fjärryta" feed has been stuck at 0
+// since 2024, so neither is used.
 const OUTDOOR = [
   '9d5e8a41-5780-4bf0-979a-dcf5d704391b', // Poolhuset ute (Sonoff, pooldäck)
   'e5d77080-a0c8-46e9-8c2a-438fba267064', // Kneippbyn/Visby (temperatur.nu)
@@ -77,42 +76,39 @@ function median(xs) {
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 }
 
-const maxima = [], minima = [];
-for (const id of OUTDOOR) {
-  const logId = 'homey:device:' + id + ':measure_temperature';
-  try {
-    const e = await Homey.insights.getLogEntries({
-      id: logId, uri: 'homey:log:' + logId, resolution: 'last24Hours',
-    });
-    const nums = (e.values || []).map(v => v.v)
-      .filter(n => typeof n === 'number' && isFinite(n));
-    if (!nums.length) continue;
-    maxima.push(Math.max(...nums));
-    minima.push(Math.min(...nums));
-  } catch (err) {
-    // a missing log just means one fewer source in the median
+async function outdoorRange() {
+  const maxima = [], minima = [];
+  for (const id of OUTDOOR) {
+    const logId = 'homey:device:' + id + ':measure_temperature';
+    try {
+      const e = await Homey.insights.getLogEntries({
+        id: logId, uri: 'homey:log:' + logId, resolution: 'last24Hours',
+      });
+      const nums = (e.values || []).map(v => v.v)
+        .filter(n => typeof n === 'number' && isFinite(n));
+      if (!nums.length) continue;
+      maxima.push(Math.max(...nums));
+      minima.push(Math.min(...nums));
+    } catch (err) {
+      // a missing log just means one fewer source in the median
+    }
   }
+  const one = v => (v === null ? null : Math.round(v * 10) / 10);
+  const hi = one(median(maxima)), lo = one(median(minima));
+  return { hi, lo };
 }
-const one = v => (v === null ? null : Math.round(v * 10) / 10);
-const hi = one(median(maxima)), lo = one(median(minima));
-const outdoor = (hi === null || lo === null) ? '-' : hi + '/' + lo;
 
 // ---- appliances ---------------------------------------------------------
 // Home Connect exposes no state capability here, only a remaining time and a
-// progress string. Observed on a dryer that was actually running:
-//
-//   remaining_time  "40:00" -> "39:00", updated every minute
-//   progress        "0%", frozen at the moment the programme started
-//
-// and on a dishwasher that was merely selected:
-//
-//   remaining_time  "150:00", untouched for 21 hours
-//
-// So progress is useless on this installation, and what separates a running
-// machine from a selected one is whether remaining_time is still being written.
+// progress string. Measured on a dryer mid-programme, progress froze at "0%" the
+// moment the programme started while remaining_time counted down once a minute;
+// a dishwasher that had only been selected still held a 21-hour-old
+// remaining_time. So progress carries no information, and what separates running
+// from selected is whether remaining_time is still being written.
 const WASH = '1fd74279-7b1d-49fd-8844-5e4b7d6ba680';
 const DRY  = 'd715027b-f2f4-4fdb-8067-2a70e17b28c8';
 const DISH = 'ba61b0a6-8bb6-44f3-8d5a-530e1346660c';
+const APPLIANCES = [[WASH, 'Tvätt'], [DRY, 'Tork'], [DISH, 'Disk']];
 
 // A running machine writes remaining_time about once a minute, so anything this
 // old means the value is a leftover from a selection that was never started.
@@ -142,76 +138,157 @@ const COLD = [
   ['592b5b19-eaba-4399-b415-1dd3242f6d7e', 'Frys stående',  'freezer'],
   ['b8612fd5-1ab1-4704-8b89-d26c1e44162a', 'Frys liggande', 'freezer'],
 ];
-const dev = [];
-for (const row of COLD) {
-  const t = cap(row[0], 'measure_temperature');
-  if (t === null) continue;
-  const bad = row[2] === 'fridge' ? (t >= 7) : (t > -16);
-  if (bad) dev.push({ name: row[1], temp: t + ' °C' });
+
+function coldDeviations() {
+  const dev = [];
+  for (const row of COLD) {
+    const t = cap(row[0], 'measure_temperature');
+    if (t === null) continue;
+    const bad = row[2] === 'fridge' ? (t >= 7) : (t > -16);
+    if (bad) dev.push({ name: row[1], temp: t + ' °C' });
+  }
+  return dev;
 }
-const coldSummary = dev.length
-  ? dev.length + ' avvikelse' + (dev.length > 1 ? 'r' : '')
-  : 'Alla OK';
+const coldSummary = n => (n ? n + ' avvikelse' + (n > 1 ? 'r' : '') : 'Alla OK');
 
-// ---- bottom rows --------------------------------------------------------
-const namnsdag = [pick(0), pick(1)].filter(Boolean).join(' och ') || 'ingen';
-const postDays = pick(2), postDate = pick(3);
-let post;
-if (!postDays && postDays !== '0') post = 'okänt';
-else if (postDays === '0') post = 'idag';
-else if (postDays === '1') post = 'imorgon';
-else post = 'om ' + postDays + ' dagar';
-if (post !== 'okänt' && postDate && postDays !== '0' && postDays !== '1') post += ' (' + postDate + ')';
+// ---- general information ------------------------------------------------
+function generalRows() {
+  const namnsdag = [pick(1), pick(2)].filter(Boolean).join(' och ') || 'ingen';
+  const postDays = pick(3), postDate = pick(4);
+  let post;
+  if (!postDays && postDays !== '0') post = 'okänt';
+  else if (postDays === '0') post = 'idag';
+  else if (postDays === '1') post = 'imorgon';
+  else post = 'om ' + postDays + ' dagar';
+  if (post !== 'okänt' && postDate && postDays !== '0' && postDays !== '1') post += ' (' + postDate + ')';
 
-// The trash app returns the word "ingenting" rather than an empty string when
-// nothing is collected, so it has to be treated as "nothing" explicitly.
-const none = s => !s || /^ingenting$/i.test(s);
-const wToday = pick(4), wTomorrow = pick(5);
-let sopor;
-if (!none(wToday)) sopor = 'idag - ' + wToday;
-else if (!none(wTomorrow)) sopor = 'imorgon - ' + wTomorrow;
-else sopor = 'ingen hämtning';
+  // The trash app returns the word "ingenting" rather than an empty string when
+  // nothing is collected, so it has to be treated as "nothing" explicitly.
+  const none = s => !s || /^ingenting$/i.test(s);
+  const wToday = pick(5), wTomorrow = pick(6);
+  let sopor;
+  if (!none(wToday)) sopor = 'idag - ' + wToday;
+  else if (!none(wTomorrow)) sopor = 'imorgon - ' + wTomorrow;
+  else sopor = 'ingen hämtning';
 
-const stamp = 'Uppd ' + hhmm(new Date());
-
-// ---- build --------------------------------------------------------------
-const t = [
-  { text: [TITLE_X, 4, TITLE, HDR, BLACK] },
-  { line: [5, LINE_TOP, 395, LINE_TOP, BLACK] },
-  { text: [LL, 52, 'TEMPERATURER', F, BLACK] },
-  { text: [RL, 52, 'VITVAROR', F, BLACK] },
-  { line: [DIV, 46, DIV, 226, BLACK] },
-
-  { text: [LL, 78,  'Altan', F, BLACK] },       { text: [LV, 78,  deg(cap(ALTAN,'measure_temperature')), F, BLACK] },
-  { text: [LL, 102, 'Pool', F, BLACK] },        { text: [LV, 102, deg(cap(POOL,'measure_temperature')), F, BLACK] },
-  { text: [LL, 126, 'VP Entré', F, BLACK] },    { text: [LV, 126, pump(VP_E), F, BLACK] },
-  { text: [LL, 150, 'VP Gillest.', F, BLACK] }, { text: [LV, 150, pump(VP_G), F, BLACK] },
-  { text: [LL, 174, 'Ute 24h', F, BLACK] },     { text: [LV, 174, outdoor, F, BLACK] },
-
-  { text: [RL, 78,  'Tvätt', F, BLACK] },    { text: [RV, 78,  appliance(WASH), F, BLACK] },
-  { text: [RL, 102, 'Tork', F, BLACK] },     { text: [RV, 102, appliance(DRY), F, BLACK] },
-  { text: [RL, 126, 'Disk', F, BLACK] },     { text: [RV, 126, appliance(DISH), F, BLACK] },
-  { text: [RL, 150, 'Kyl/frys', F, BLACK] }, { text: [RV, 150, coldSummary, F, dev.length ? RED : BLACK] },
-];
-
-// Deviations stay in the right column. Only three rows fit above the lower
-// divider, so beyond that the last row becomes a count of what is not shown.
-const shown = dev.length > DEV_MAX ? dev.slice(0, DEV_MAX - 1) : dev.slice(0, DEV_MAX);
-shown.forEach((d, i) => {
-  const y = DEV_Y0 + i * DEV_STEP;
-  t.push({ text: [DEV_NAME, y, d.name, F, RED] });
-  t.push({ text: [DEV_TEMP, y, d.temp, F, RED] });
-});
-if (dev.length > DEV_MAX) {
-  const y = DEV_Y0 + (DEV_MAX - 1) * DEV_STEP;
-  t.push({ text: [DEV_NAME, y, '+' + (dev.length - (DEV_MAX - 1)) + ' till', F, RED] });
+  return { namnsdag, post, sopor };
 }
 
-t.push({ line: [5, LINE_BOT, 395, LINE_BOT, BLACK] });
-t.push({ text: [LL, 248, 'Namnsdag: ' + namnsdag, F, BLACK] });
-t.push({ text: [LL, 268, 'Post: ' + post, F, BLACK] });
-t.push({ text: [LL, 288, 'Sopor: ' + sopor, F, BLACK] });
-t.push({ text: [310, 288, stamp, F, BLACK] });
+// ---- small-panel helpers (M3 2.9", 384 x 168 landscape) -----------------
+// The buffer is stored portrait and rotatebuffer=3 makes the AP turn it, so the
+// template itself is written in landscape.
+const S_W = 384;
+const S_TITLE_Y = 2, S_RULE_Y = 26, S_STAMP_X = 340, S_STAMP_Y = 8;
+
+function smallHeader(title) {
+  return [
+    { text: [10, S_TITLE_Y, title, MID, BLACK] },
+    { text: [S_STAMP_X, S_STAMP_Y, stamp, F, BLACK] },
+    { line: [5, S_RULE_Y, S_W - 5, S_RULE_Y, BLACK] },
+  ];
+}
+
+// ---- the four screens ---------------------------------------------------
+let t;
+
+if (SCREEN === '10') {
+  // temperatures, one row per source with room for the units spelled out
+  const { hi, lo } = await outdoorRange();
+  const range = (hi === null || lo === null) ? '-' : hi + ' / ' + lo + ' °C';
+  const LL = 10, LV = 150;
+  t = smallHeader('TEMPERATURER');
+  const rows = [
+    ['Altan', deg(cap(ALTAN, 'measure_temperature'))],
+    ['Pool', deg(cap(POOL, 'measure_temperature'))],
+    ['VP Entré', pump(VP_E)],
+    ['VP Gillest.', pump(VP_G)],
+    ['Ute 24h', range],
+  ];
+  rows.forEach((r, i) => {
+    const y = 42 + i * 24;
+    t.push({ text: [LL, y, r[0], F, BLACK] });
+    t.push({ text: [LV, y, r[1], F, BLACK] });
+  });
+
+} else if (SCREEN === '11') {
+  // appliances, with the cold-storage summary and its offenders below
+  const LL = 10, LV = 110;
+  const dev = coldDeviations();
+  t = smallHeader('VITVAROR');
+  APPLIANCES.forEach((a, i) => {
+    const y = 42 + i * 24;
+    t.push({ text: [LL, y, a[1], F, BLACK] });
+    t.push({ text: [LV, y, appliance(a[0]), F, BLACK] });
+  });
+  t.push({ text: [LL, 114, 'Kyl/frys', F, BLACK] });
+  t.push({ text: [LV, 114, coldSummary(dev.length), F, dev.length ? RED : BLACK] });
+
+  // two rows fit above the bottom edge; beyond that the last one counts the rest
+  const MAXROWS = 2;
+  const shown = dev.length > MAXROWS ? dev.slice(0, MAXROWS - 1) : dev.slice(0, MAXROWS);
+  shown.forEach((d, i) => {
+    const y = 136 + i * 18;
+    t.push({ text: [20, y, d.name, F, RED] });
+    t.push({ text: [200, y, d.temp, F, RED] });
+  });
+  if (dev.length > MAXROWS) {
+    t.push({ text: [20, 136 + (MAXROWS - 1) * 18, '+' + (dev.length - (MAXROWS - 1)) + ' till', F, RED] });
+  }
+
+} else if (SCREEN === '9') {
+  // general information, three lines only, so they can be set larger
+  const g = generalRows();
+  t = smallHeader('IDAG');
+  t.push({ text: [10, 48, 'Namnsdag: ' + g.namnsdag, MID, BLACK] });
+  t.push({ text: [10, 84, 'Post: ' + g.post, MID, BLACK] });
+  t.push({ text: [10, 120, 'Sopor: ' + g.sopor, MID, BLACK] });
+
+} else {
+  // the 400 x 300 summary board, unchanged
+  const LL = 10, LV = 100, DIV = 178, RL = 188, RV = 252;
+  const DEV_NAME = RL, DEV_TEMP = 300, DEV_Y0 = 174, DEV_STEP = 20, DEV_MAX = 3;
+  const TITLE = 'Status för Vibble', TITLE_X = 88;
+  const LINE_TOP = 38, LINE_BOT = 232;
+  const { hi, lo } = await outdoorRange();
+  const outdoor = (hi === null || lo === null) ? '-' : hi + '/' + lo;
+  const dev = coldDeviations();
+  const g = generalRows();
+
+  t = [
+    { text: [TITLE_X, 4, TITLE, BIG, BLACK] },
+    { line: [5, LINE_TOP, 395, LINE_TOP, BLACK] },
+    { text: [LL, 52, 'TEMPERATURER', F, BLACK] },
+    { text: [RL, 52, 'VITVAROR', F, BLACK] },
+    { line: [DIV, 46, DIV, 226, BLACK] },
+
+    { text: [LL, 78,  'Altan', F, BLACK] },       { text: [LV, 78,  deg(cap(ALTAN,'measure_temperature')), F, BLACK] },
+    { text: [LL, 102, 'Pool', F, BLACK] },        { text: [LV, 102, deg(cap(POOL,'measure_temperature')), F, BLACK] },
+    { text: [LL, 126, 'VP Entré', F, BLACK] },    { text: [LV, 126, pump(VP_E), F, BLACK] },
+    { text: [LL, 150, 'VP Gillest.', F, BLACK] }, { text: [LV, 150, pump(VP_G), F, BLACK] },
+    { text: [LL, 174, 'Ute 24h', F, BLACK] },     { text: [LV, 174, outdoor, F, BLACK] },
+
+    { text: [RL, 78,  'Tvätt', F, BLACK] },    { text: [RV, 78,  appliance(WASH), F, BLACK] },
+    { text: [RL, 102, 'Tork', F, BLACK] },     { text: [RV, 102, appliance(DRY), F, BLACK] },
+    { text: [RL, 126, 'Disk', F, BLACK] },     { text: [RV, 126, appliance(DISH), F, BLACK] },
+    { text: [RL, 150, 'Kyl/frys', F, BLACK] }, { text: [RV, 150, coldSummary(dev.length), F, dev.length ? RED : BLACK] },
+  ];
+
+  const shown = dev.length > DEV_MAX ? dev.slice(0, DEV_MAX - 1) : dev.slice(0, DEV_MAX);
+  shown.forEach((d, i) => {
+    const y = DEV_Y0 + i * DEV_STEP;
+    t.push({ text: [DEV_NAME, y, d.name, F, RED] });
+    t.push({ text: [DEV_TEMP, y, d.temp, F, RED] });
+  });
+  if (dev.length > DEV_MAX) {
+    t.push({ text: [DEV_NAME, DEV_Y0 + (DEV_MAX - 1) * DEV_STEP, '+' + (dev.length - (DEV_MAX - 1)) + ' till', F, RED] });
+  }
+
+  t.push({ line: [5, LINE_BOT, 395, LINE_BOT, BLACK] });
+  t.push({ text: [LL, 248, 'Namnsdag: ' + g.namnsdag, F, BLACK] });
+  t.push({ text: [LL, 268, 'Post: ' + g.post, F, BLACK] });
+  t.push({ text: [LL, 288, 'Sopor: ' + g.sopor, F, BLACK] });
+  t.push({ text: [310, 288, 'Uppd ' + stamp, F, BLACK] });
+}
 
 // The event-driven branch of the Flow reads this to enforce a cooldown, so the
 // panel cannot be rewritten repeatedly by a burst of threshold crossings.
