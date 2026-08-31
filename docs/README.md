@@ -22,6 +22,17 @@ versioned somewhere other than the Homey database.
 The three small panels are M3 2.9" with `rotatebuffer=3`: the framebuffer is
 stored portrait and the AP turns it, so the templates are written in landscape.
 
+Display 11 also drives its own LED. The Flow hangs an alarm check off the
+Display 11 template card and sends the app's new "Flash the LED" action either
+with a duration, when something is out of bounds, or with zero minutes to switch
+it off, so the lamp and the text on the panel can never disagree.
+
+Do not expect the lamp to be prompt. Commands to a tag travel the same queue as
+image data and are only handed over when the tag next checks in, which the AP's
+`maxsleep` caps at sixty minutes. Measured here: 45 s to light and 30 s to
+extinguish while the AP's web interface was open (which suspends tag sleep), but
+an hour is the worst case with nobody watching.
+
 What it does:
 
 - reads the temperatures, heat pumps and Home Connect appliances straight from

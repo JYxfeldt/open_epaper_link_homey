@@ -64,6 +64,7 @@ class MyApp extends Homey.App {
     const cardShowQRCode = this.homey.flow.getActionCard('show-qr-code');
     const cardShowImage = this.homey.flow.getActionCard('show-image');
     const cardHW01Show3Lines = this.homey.flow.getActionCard('hw01-show-3Lines');
+    const cardLedFlash = this.homey.flow.getActionCard('led-flash');
 
 
     cardShowCurrentDate.registerRunListener(async (args, state)=>{
@@ -113,6 +114,10 @@ class MyApp extends Homey.App {
 
     cardShowLocalJSON.registerRunListener(async (args, state)=>{
       this.cardManager.cardShowLocalJSON(args, state);
+    })
+
+    cardLedFlash.registerRunListener(async (args, state)=>{
+      this.cardManager.cardLedFlash(args, state);
     })
 
 
