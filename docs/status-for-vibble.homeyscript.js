@@ -180,11 +180,14 @@ function generalRows() {
 const S_W = 384;
 const S_TITLE_Y = 2, S_RULE_Y = 26, S_STAMP_X = 340, S_STAMP_Y = 8;
 
-function smallHeader(title) {
+// Screens whose body text is also bahnschrift20 need a bigger heading, or the
+// title does not read as a title at all.
+function smallHeader(title, font, ruleY) {
+  const y = ruleY || S_RULE_Y;
   return [
-    { text: [10, S_TITLE_Y, title, MID, BLACK] },
+    { text: [10, S_TITLE_Y, title, font || MID, BLACK] },
     { text: [S_STAMP_X, S_STAMP_Y, stamp, F, BLACK] },
-    { line: [5, S_RULE_Y, S_W - 5, S_RULE_Y, BLACK] },
+    { line: [5, y, S_W - 5, y, BLACK] },
   ];
 }
 
@@ -238,10 +241,10 @@ if (SCREEN === '10') {
 } else if (SCREEN === '9') {
   // general information, three lines only, so they can be set larger
   const g = generalRows();
-  t = smallHeader('IDAG');
-  t.push({ text: [10, 48, 'Namnsdag: ' + g.namnsdag, MID, BLACK] });
-  t.push({ text: [10, 84, 'Post: ' + g.post, MID, BLACK] });
-  t.push({ text: [10, 120, 'Sopor: ' + g.sopor, MID, BLACK] });
+  t = smallHeader('IDAG', BIG, 38);
+  t.push({ text: [10, 52, 'Namnsdag: ' + g.namnsdag, MID, BLACK] });
+  t.push({ text: [10, 88, 'Post: ' + g.post, MID, BLACK] });
+  t.push({ text: [10, 124, 'Sopor: ' + g.sopor, MID, BLACK] });
 
 } else {
   // the 400 x 300 summary board, unchanged
