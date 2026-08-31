@@ -30,7 +30,10 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
-const ACTIONS = path.join(ROOT, '.homeycompose', 'flow', 'actions');
+const FLOW = path.join(ROOT, '.homeycompose', 'flow');
+const CARD_DIRS = ['actions', 'triggers', 'conditions']
+  .map((d) => path.join(FLOW, d))
+  .filter((d) => fs.existsSync(d));
 const APP_JSON = path.join(ROOT, 'app.json');
 const CHECK = process.argv.includes('--check');
 
@@ -64,8 +67,10 @@ function fix(file) {
 }
 
 let total = 0;
-for (const name of fs.readdirSync(ACTIONS).filter((f) => f.endsWith('.json'))) {
-  total += fix(path.join(ACTIONS, name));
+for (const dir of CARD_DIRS) {
+  for (const name of fs.readdirSync(dir).filter((f) => f.endsWith('.json'))) {
+    total += fix(path.join(dir, name));
+  }
 }
 total += fix(APP_JSON);
 

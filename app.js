@@ -66,6 +66,10 @@ class MyApp extends Homey.App {
     const cardHW01Show3Lines = this.homey.flow.getActionCard('hw01-show-3Lines');
     const cardLedFlash = this.homey.flow.getActionCard('led-flash');
 
+    // Held on the app so TagManager can fire it when a tag reports that a
+    // button press is what woke it up.
+    this.buttonPressedTrigger = this.homey.flow.getDeviceTriggerCard('button-pressed');
+
 
     cardShowCurrentDate.registerRunListener(async (args, state)=>{
       this.cardManager.cardShowCurrentDate(args, state);

@@ -33,6 +33,26 @@ image data and are only handed over when the tag next checks in, which the AP's
 extinguish while the AP's web interface was open (which suspends tag sleep), but
 an hour is the worst case with nobody watching.
 
+## Acknowledging an alarm with the button
+
+Display 11's tag type lists both `led` and `button`. Pressing the button wakes
+the tag, so it checks in immediately and reports the press; that is the one path
+that is not delayed by the sleep schedule.
+
+The Flow treats a press as "I have seen this", not as "switch the lamp off". It
+stores the alarm's signature - the sorted names of whatever is out of bounds - in
+`vibble_ack_sig`, and the condition that decides whether to flash compares the
+current signature against it:
+
+- signature empty: nothing is wrong, the acknowledgement is cleared so a later
+  alarm counts as new, and the lamp is switched off
+- signature equals the stored one: already acknowledged, do not flash
+- anything else: a new alarm, or a different set of appliances, so flash
+
+The flash pattern is short, twenty minutes, and is re-armed on every write to
+Display 11. Acknowledging therefore stops the re-arming and the lamp dies out on
+its own rather than depending on a prompt downlink.
+
 What it does:
 
 - reads the temperatures, heat pumps and Home Connect appliances straight from
