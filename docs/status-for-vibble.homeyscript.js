@@ -6,11 +6,14 @@
 // One script serves all four screens so the thresholds and the appliance rules
 // cannot drift apart between copies. The first argument field picks the screen.
 //
-// Argument: seven fields separated by "|"
+// Argument: nine fields separated by "|"
 //   0 screen: "9" | "10" | "11" | "14"
 //   1 namnsdag 1, 2 namnsdag 2, 3 dagar till post, 4 postdatum,
-//   5 sopor idag (etikett), 6 sopor imorgon (etikett)
-// Fields 1-6 are only read by screens 9 and 14.
+//   5 sopor idag (etikett), 6 sopor imorgon (etikett),
+//   7 soluppgång, 8 solnedgång
+// Fields 1-8 are only read by screens 9 and 14. The sun times come from
+// [[homey:manager:cron|sunrise]] and |sunset, which Homey already delivers as
+// local "HH:MM", so they need no timezone handling of their own.
 
 const BLACK = 1, RED = 2;
 const BIG = 'bahnschrift30', MID = 'bahnschrift20', F = 't0_14b_tf';
@@ -56,6 +59,16 @@ const pump = id => {
   const m = cap(id, 'thermostat_mode');
   if (t === null) return '-';
   return t + '° ' + (MODE[m] || m || '?');
+};
+// Both heat pumps report the room they sit in through measure_temperature, so
+// the board can show what it is actually like next to the target.
+const pumpDetail = id => {
+  const now = cap(id, 'measure_temperature');
+  const t = cap(id, 'target_temperature');
+  const m = cap(id, 'thermostat_mode');
+  if (t === null) return '-';
+  const measured = (now === null) ? '?' : Math.round(now);
+  return measured + '° nu, ' + t + '° ' + (MODE[m] || m || '?');
 };
 
 // ---- outdoor max/min over 24 h ------------------------------------------
@@ -199,22 +212,31 @@ function smallHeader(title, font, ruleY) {
 let t;
 
 if (SCREEN === '10') {
-  // temperatures, one row per source with room for the units spelled out
+  // Two columns: what it is like outside on the left, what the heat pumps are
+  // doing on the right. Set in bahnschrift20 rather than the small built-in
+  // font, which the 384x168 panel has room for once the board is only about
+  // temperatures.
   const { hi, lo } = await outdoorRange();
-  const range = (hi === null || lo === null) ? '-' : hi + ' / ' + lo + ' °C';
-  const LL = 10, LV = 150;
-  t = smallHeader('TEMPERATURER');
-  const rows = [
+  const LL = 10, LV = 110, RL = 210;
+  const DIV_X = 196;
+  t = smallHeader('TEMPERATURER', BIG, 32);
+  t.push({ line: [DIV_X, 38, DIV_X, 166, BLACK] });
+
+  const left = [
     ['Altan', deg(cap(ALTAN, 'measure_temperature'))],
     ['Pool', deg(cap(POOL, 'measure_temperature'))],
-    ['VP Entré', pump(VP_E)],
-    ['VP Gillest.', pump(VP_G)],
-    ['Ute 24h', range],
+    ['Ute max', hi === null ? '-' : deg(hi)],
+    ['Ute min', lo === null ? '-' : deg(lo)],
   ];
-  rows.forEach((r, i) => {
-    const y = 42 + i * 24;
-    t.push({ text: [LL, y, r[0], F, BLACK] });
-    t.push({ text: [LV, y, r[1], F, BLACK] });
+  left.forEach((r, i) => {
+    const y = 48 + i * 26;
+    t.push({ text: [LL, y, r[0], MID, BLACK] });
+    t.push({ text: [LV, y, r[1], MID, BLACK] });
+  });
+
+  const right = ['VP Entré', pumpDetail(VP_E), 'VP Gillest.', pumpDetail(VP_G)];
+  right.forEach((s, i) => {
+    t.push({ text: [RL, 48 + i * 26, s, MID, BLACK] });
   });
 
 } else if (SCREEN === '11') {
@@ -245,10 +267,14 @@ if (SCREEN === '10') {
 } else if (SCREEN === '9') {
   // general information, three lines only, so they can be set larger
   const g = generalRows();
+  const sunrise = pick(7), sunset = pick(8);
+  // a plain hyphen, because t0_14b_tf and bahnschrift have no en dash glyph
+  const sun = (sunrise && sunset) ? sunrise + ' - ' + sunset : 'okänt';
   t = smallHeader('IDAG', BIG, 38);
-  t.push({ text: [10, 52, 'Namnsdag: ' + g.namnsdag, MID, BLACK] });
-  t.push({ text: [10, 88, 'Post: ' + g.post, MID, BLACK] });
-  t.push({ text: [10, 124, 'Sopor: ' + g.sopor, MID, BLACK] });
+  t.push({ text: [10, 48, 'Namnsdag: ' + g.namnsdag, MID, BLACK] });
+  t.push({ text: [10, 78, 'Post: ' + g.post, MID, BLACK] });
+  t.push({ text: [10, 108, 'Sopor: ' + g.sopor, MID, BLACK] });
+  t.push({ text: [10, 138, 'Sol: ' + sun, MID, BLACK] });
 
 } else {
   // the 400 x 300 summary board, unchanged

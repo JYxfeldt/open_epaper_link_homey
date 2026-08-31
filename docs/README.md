@@ -22,6 +22,18 @@ versioned somewhere other than the Homey database.
 The three small panels are M3 2.9" with `rotatebuffer=3`: the framebuffer is
 stored portrait and the AP turns it, so the templates are written in landscape.
 
+Display 10 is laid out in two columns, outdoors on the left and the heat pumps on
+the right, set in bahnschrift20 rather than the small built-in font. Both pumps
+report the room they sit in through `measure_temperature`, so each shows what it
+is like now next to its target and mode.
+
+Display 9 carries the sunrise and sunset times. They come from Homey's own cron
+manager as `[[homey:manager:cron|sunrise]]` and `|sunset`, already formatted as
+local `HH:MM`, so unlike times the script works out itself they need no timezone
+handling. Note that those token strings contain a pipe, which is also the
+argument separator: that is safe only because Homey substitutes the tokens before
+the script sees the argument, and neither value ever contains a pipe.
+
 Display 11 also drives its own LED. The Flow hangs an alarm check off the
 Display 11 template card and sends the app's new "Flash the LED" action either
 with a duration, when something is out of bounds, or with zero minutes to switch
