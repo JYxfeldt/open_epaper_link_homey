@@ -240,28 +240,60 @@ if (SCREEN === '10') {
   });
 
 } else if (SCREEN === '11') {
-  // appliances, with the cold-storage summary and its offenders below
+  // Set in bahnschrift20 like the other boards. The appliance states are long
+  // enough ("Vald, ej startad") that two columns would force abbreviating them,
+  // so this one stays full width and gains height by tightening the row pitch.
+  // Four fixed rows plus two for the alarm, which is the point of this screen.
   const LL = 10, LV = 110;
+  const DEV_Y = [126, 148];
   const dev = coldDeviations();
-  t = smallHeader('VITVAROR');
+  t = smallHeader('VITVAROR', BIG, 30);
   APPLIANCES.forEach((a, i) => {
-    const y = 42 + i * 24;
-    t.push({ text: [LL, y, a[1], F, BLACK] });
-    t.push({ text: [LV, y, appliance(a[0]), F, BLACK] });
+    const y = 38 + i * 22;
+    t.push({ text: [LL, y, a[1], MID, BLACK] });
+    t.push({ text: [LV, y, appliance(a[0]), MID, BLACK] });
   });
-  t.push({ text: [LL, 114, 'Kyl/frys', F, BLACK] });
-  t.push({ text: [LV, 114, coldSummary(dev.length), F, dev.length ? RED : BLACK] });
+  t.push({ text: [LL, 104, 'Kyl/frys', MID, BLACK] });
+  t.push({ text: [LV, 104, coldSummary(dev.length), MID, dev.length ? RED : BLACK] });
 
-  // two rows fit above the bottom edge; beyond that the last one counts the rest
-  const MAXROWS = 2;
-  const shown = dev.length > MAXROWS ? dev.slice(0, MAXROWS - 1) : dev.slice(0, MAXROWS);
-  shown.forEach((d, i) => {
-    const y = 136 + i * 18;
-    t.push({ text: [20, y, d.name, F, RED] });
-    t.push({ text: [200, y, d.temp, F, RED] });
-  });
-  if (dev.length > MAXROWS) {
-    t.push({ text: [20, 136 + (MAXROWS - 1) * 18, '+' + (dev.length - (MAXROWS - 1)) + ' till', F, RED] });
+  // One or two offenders get a line each with their temperature. Beyond that
+  // there is no room for the degrees, so the names are packed across the same
+  // two lines instead: which appliance is wrong matters more than by how much,
+  // and the summary row above already gives the count.
+  if (dev.length <= DEV_Y.length) {
+    dev.forEach((d, i) => {
+      t.push({ text: [20, DEV_Y[i], d.name, MID, RED] });
+      t.push({ text: [210, DEV_Y[i], d.temp, MID, RED] });
+    });
+  } else {
+    // Measured: 37 characters of these names come to 331 px, so roughly 9 px
+    // per character once the capitals are counted. From x=20 to the right edge
+    // there are 359 px, which is 38 characters with a little to spare.
+    const PER_LINE = 38;
+    const lines = [];
+    let line = '';
+    let left = 0;
+    dev.forEach((d, i) => {
+      const piece = d.name + (i < dev.length - 1 ? ',' : '');
+      const candidate = line ? line + ' ' + piece : piece;
+      if (candidate.length <= PER_LINE) {
+        line = candidate;
+      } else if (lines.length < DEV_Y.length - 1) {
+        lines.push(line);
+        line = piece;
+      } else {
+        left += 1;
+      }
+    });
+    if (line) lines.push(line);
+    if (left) {
+      const tail = ' +' + left + ' till';
+      const last = lines.length - 1;
+      lines[last] = lines[last].slice(0, PER_LINE - tail.length) + tail;
+    }
+    lines.slice(0, DEV_Y.length).forEach((s, i) => {
+      t.push({ text: [20, DEV_Y[i], s, MID, RED] });
+    });
   }
 
 } else if (SCREEN === '9') {

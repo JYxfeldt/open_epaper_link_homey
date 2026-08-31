@@ -27,6 +27,23 @@ the right, set in bahnschrift20 rather than the small built-in font. Both pumps
 report the room they sit in through `measure_temperature`, so each shows what it
 is like now next to its target and mode.
 
+Display 11 is set in bahnschrift20 too, but full width rather than in columns:
+its values run as long as "Vald, ej startad", and two columns would force
+abbreviating them. It gains the height instead by tightening the row pitch to 22
+pixels, which leaves four fixed rows and two for the alarm.
+
+How the alarm rows degrade matters, because the alarm is the point of that
+screen:
+
+- one or two appliances out of bounds: a line each, name and temperature
+- three or more: the temperatures are dropped and the names are packed across
+  the same two lines, since which appliance is wrong matters more than by how
+  much, and the summary row already gives the count
+- more names than fit: the last line ends in "+N till"
+
+All seven cold appliances fit in the packed form, so the last case is only a
+safety net.
+
 Display 9 carries the sunrise and sunset times. They come from Homey's own cron
 manager as `[[homey:manager:cron|sunrise]]` and `|sunset`, already formatted as
 local `HH:MM`, so unlike times the script works out itself they need no timezone
