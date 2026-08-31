@@ -177,8 +177,12 @@ function generalRows() {
 // ---- small-panel helpers (M3 2.9", 384 x 168 landscape) -----------------
 // The buffer is stored portrait and rotatebuffer=3 makes the AP turn it, so the
 // template itself is written in landscape.
+// The two font families anchor differently, measured off real renders:
+//   t0_14b_tf     y is the baseline, ink runs from y-11 to y-1
+//   bahnschrift*  y is the top, ink runs downwards
+// so anything set in t0_14b_tf needs y >= 12 or it is clipped by the top edge.
 const S_W = 384;
-const S_TITLE_Y = 2, S_RULE_Y = 26, S_STAMP_X = 340, S_STAMP_Y = 8;
+const S_TITLE_Y = 2, S_RULE_Y = 26, S_STAMP_X = 340, S_STAMP_Y = 16;
 
 // Screens whose body text is also bahnschrift20 need a bigger heading, or the
 // title does not read as a title at all.
