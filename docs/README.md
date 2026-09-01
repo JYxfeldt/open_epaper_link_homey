@@ -105,3 +105,94 @@ HomeyScript condition cards keep the e-paper from being rewritten too often: one
 compares the current set of out-of-bounds appliances with the previous set and
 passes only on a real change, the other enforces a minimum gap between
 appliance-driven updates.
+
+## When the AP actually redraws a panel
+
+Uploading a template does not redraw anything, and this is worth knowing before
+trusting a board. Measured over a night and a morning:
+
+- `/jsonupload` stores the template and the AP compares it with what the tag
+  already holds. A materially different template is queued (`pending` becomes 1);
+  one that differs only in, say, the clock line is dropped silently and `pending`
+  stays 0.
+- A queued update is rendered and delivered at the tag's **next check-in**, not
+  on upload. `maxsleep` is 60 minutes here, so that is the worst-case lag, and
+  between `sleeptime1` 23:00 and `sleeptime2` 05:00 the tags sleep for hours.
+- The `.raw` file's mtime, which the AP serves as its ETag, is therefore the only
+  honest answer to "what is on the panel". The stored `.json` is what *will* be
+  on it, eventually.
+
+The practical consequence: a board can sit for hours showing an older render
+while a newer template waits, and a small numeric change may never be drawn at
+all. That is an accepted trade for battery life, but any verification has to read
+the framebuffer rather than the template, and has to refuse to report on an
+unchanged one.
+
+## Display 08 - the robot board
+
+Three columns: Hubert the mower, Olof the vacuum, and the car charger. Layout
+chosen by rendering five candidates on the real panel and measuring the ink:
+
+- one column with the state in bahnschrift30 fits every state name but wastes the
+  width
+- three columns with the state large clips "Parkerad i basen" and "Söker
+  laddare"; at 384 px a column holds about eight characters of bahnschrift30
+- three columns with the *name* large and the state smaller still clips the
+  longest state names
+- three columns with a **key figure** large, the name above it and the state
+  below, fits everything with room to spare
+
+So each robot shows one number that carries at a distance: battery percent for
+Hubert, kWh for the charger, and when he last ran for Olof - in words, "idag" and
+"igår", with a date before that. Olof has no battery capability at all, which is
+why he gets a date rather than a percentage.
+
+The charger deliberately shows `meter_power.lastCharge` in kWh rather than
+`measure_power` in kW. The board updates rarely, so an instantaneous power reading
+says little, while accumulated energy stays meaningful for hours.
+
+`fit()` truncates every string to the measured column capacity, because an
+overrun is drawn straight through the divider rather than clipped.
+
+### The LED cannot disagree with the screen
+
+On Display 11 the lamp and the board are computed by two separate scripts, and
+when the panel showed a stale render the two contradicted each other - the lamp
+was right and the screen was hours old. Display 08 avoids that by construction:
+the template script writes what it actually drew into the `robot_fault` global,
+and the LED condition only reads it. One source, no drift.
+
+Red, and therefore flashing, when: Hubert reports ERROR/FATAL_ERROR, a non-`---`
+error code or under 20 % battery; Olof is in state 3 or has any alarm set; the
+charger is in Error or Offline.
+
+### The right button starts Olof
+
+The tag type lists both `led` and `button`, and Display 08 has two buttons.
+Measured mapping, from presses timed against `/get_db` and the AP websocket:
+
+| Button | `wakeupReason` | |
+|---|---|---|
+| Right | 4 | starts Olof |
+| Left | 5 | unused, reserved |
+
+End to end a press reaches a running Flow in well under two seconds: the press
+wakes the tag, it checks in immediately, and the AP broadcasts it on the same
+second. That is the one path not subject to the sleep schedule.
+
+The Homey trigger fires for either button and the token syntax for reading which
+one is unproven here, so the condition asks the AP directly instead: it reads
+`wakeupReason` from `/get_db` and requires 4, on a check-in less than 45 seconds
+old.
+
+Three guards on top, because a vacuum cleaner starting by accident is an
+unpleasant surprise:
+
+1. Olof must be home - `operational_state` 65 (charging) or 66 (docked), so a
+   press cannot restart him while he is stuck somewhere on the floor
+2. no alarm active
+3. at least five minutes since the last accepted press
+
+The starting itself is delegated to the existing "Starta Olof" flow, which already
+checks that the job mode is idle and records the date in "Senaste dammsugning
+övervåning". None of that logic is duplicated and that flow is not modified.
