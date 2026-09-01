@@ -140,6 +140,26 @@ all. That is an accepted trade for battery life, but any verification has to rea
 the framebuffer rather than the template, and has to refuse to report on an
 unchanged one.
 
+## Display 07 - the door board
+
+Eight exterior doors in two columns of four, plus a summary line. Open is red and
+closed is black, so the question the board exists to answer is legible from
+across the room without reading a word.
+
+The two doors that also have a lock report the lock instead of "Stängd": "Låst"
+in black, "Olåst" in red, because an unlocked front door is worth noticing. The
+toilet door has a contact too but is left out - it is an interior door that
+stands open most of the time, which would make "1 öppen" permanent noise.
+
+The LED reads `doors_alert`, published by the template script, on the same
+principle as Displays 08 and 11.
+
+`Uppdatera displayer` needed no change. Its Display 07 card turned out to be
+unreachable: nothing feeds it and it feeds nothing, one of three orphaned cards
+in that flow. Reachability was checked by walking the graph from every trigger
+and the start card. So the board took the panel over without that flow being
+touched at all.
+
 ## Absence mode
 
 Nothing is written to any panel while the house is empty. A "no one is at home"
