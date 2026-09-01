@@ -226,9 +226,10 @@ queued LED command would be delivered at the next check-in and flash at nobody,
 for an hour, on battery.
 
 "Hemkomst - uppdatera alla skärmar" fires on Homey's own "the first person came
-home" and calls both flows. The start card in "Status för Vibble" already fans
-out to all four screen chains, so one call refreshes 9, 10, 11 and 14, and the
-lamp is armed in the same pass.
+home" and calls all four board flows. The start card in "Status för Vibble"
+already fans out to its four screen chains, so one call refreshes 9, 10, 11 and
+14; the door, robot and energy boards are called alongside it. The lamps are
+armed in the same pass.
 
 One honest caveat: the screen and the lamp still travel the normal queue, so they
 land at the tag's next check-in rather than the moment the door opens.
