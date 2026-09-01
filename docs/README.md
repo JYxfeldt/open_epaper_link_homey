@@ -140,6 +140,32 @@ all. That is an accepted trade for battery life, but any verification has to rea
 the framebuffer rather than the template, and has to refuse to report on an
 unchanged one.
 
+## Absence mode
+
+Nothing is written to any panel while the house is empty. A "no one is at home"
+condition sits between each template card and the card that writes to the panel:
+five of them, four in "Status för Vibble" and one in "Robotstatus Display 08".
+Nobody home is a dead end; someone home behaves exactly as before.
+
+It goes *after* the template rather than before it for two reasons. One rewire
+per screen instead of rewiring every trigger that feeds the template, and it also
+catches the LED, which hangs off the write card on screens 08 and 11. The lamp is
+therefore not armed while the house is empty either - which is deliberate. A
+queued LED command would be delivered at the next check-in and flash at nobody,
+for an hour, on battery.
+
+"Hemkomst - uppdatera alla skärmar" fires on Homey's own "the first person came
+home" and calls both flows. The start card in "Status för Vibble" already fans
+out to all four screen chains, so one call refreshes 9, 10, 11 and 14, and the
+lamp is armed in the same pass.
+
+One honest caveat: the screen and the lamp still travel the normal queue, so they
+land at the tag's next check-in rather than the moment the door opens.
+
+A benign side effect worth knowing: if the lamp was flashing when the last person
+left and the alarm clears while the house is empty, no "off" is sent - but the
+pattern only runs twenty minutes and is not re-armed, so it dies out by itself.
+
 ## Display 08 - the robot board
 
 Three columns: Hubert the mower, Olof the vacuum, and the car charger. Layout
