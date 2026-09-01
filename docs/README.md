@@ -160,6 +160,57 @@ in that flow. Reachability was checked by walking the graph from every trigger
 and the start card. So the board took the panel over without that flow being
 touched at all.
 
+## Display 12 - energy, water and today's cost
+
+400x300 with `rotatebuffer=0`, so this one is authored upright rather than in
+landscape like the 2.9" panels. Updated hourly.
+
+Cost comes from "Elmätare Totalpris", not "Elmätare Tibberpris". Totalpris
+includes grid fee and tax and is what actually leaves the account; the two differ
+by roughly 70 kr a day, so it is not a detail.
+
+### Peak power is already measured, and not by us
+
+Power-by-the-Hour keeps `measure_watt_max.day/.month/.year`, and it sees every
+reading the meter sends - the Tibber Pulse reports every few seconds, so a
+ten-second spike is caught. A Flow polling on an interval would see less, not
+more, and would run thousands of times a day to do it.
+
+The *time* of the peak comes free: a maximum is only written when the record is
+beaten, so the capability's `lastUpdated` is when it happened.
+
+### The monthly peak hourly mean is tracked, not queried
+
+kWh in one hour is the same number as the average kW across that hour, which is
+what a Swedish effektavgift is based on where one applies.
+
+Insights can answer this, but measurement showed it cannot be trusted to: asked
+for `thisMonth` over one day it returned 24 hourly points, but asked for
+`last31Days` it returned 124 points for 31 days - six-hour averages, which would
+understate an hourly peak badly. So Insights seeds the figure once when the month
+turns, and after that the running maximum is kept exactly in `vibble_peak_hour`,
+compared against `meter_kwh_last_hour` on every hourly run.
+
+Worth knowing: Gotlands Elnät has paused introducing an effektavgift, pending
+Energimarknadsinspektionen, after the government stopped the 2027 requirement. So
+this figure is a preparation rather than a bill today.
+
+### Phases are shown in amperes
+
+Only the Tibber Pulse measures per phase, and only current. Converting to watts
+would mean inventing a power factor, so the amperes are shown as measured. The
+imbalance is interesting in itself.
+
+### Water
+
+`meter_watertoday` in litres straight from the Quandify meter - note its Homey
+name has a trailing space, `"Inkommande vatten "`, which is enough to make an
+exact-name lookup fail. Yesterday comes from the Power-by-the-Hour companion in
+cubic metres.
+
+The companion's money fields are deliberately not shown: they read 363 kr for 172
+litres against a 52,61 kr/m³ tariff, which cannot be right.
+
 ## Absence mode
 
 Nothing is written to any panel while the house is empty. A "no one is at home"
