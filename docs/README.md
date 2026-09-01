@@ -54,7 +54,19 @@ the script sees the argument, and neither value ever contains a pipe.
 Display 11 also drives its own LED. The Flow hangs an alarm check off the
 Display 11 template card and sends the app's new "Flash the LED" action either
 with a duration, when something is out of bounds, or with zero minutes to switch
-it off, so the lamp and the text on the panel can never disagree.
+it off.
+
+That check used to evaluate the sensors a second time, and on 31 August it
+produced exactly the contradiction it was supposed to prevent: the panel showed
+an eleven minute old render saying "Alla OK" while the lamp flashed for a fridge
+at 7.8 °C. The lamp was right and the screen was stale, but from the outside it
+looked like the lamp was wrong.
+
+It is now built the way Display 08 is. The template script publishes the
+deviations it actually drew into `vibble_drawn_sig`, and both the LED condition
+and the acknowledgement read that instead of the sensors. One source, so they
+cannot drift apart - and the signature that gets acknowledged is by construction
+the one that was on the screen when the button was pressed.
 
 Do not expect the lamp to be prompt. Commands to a tag travel the same queue as
 image data and are only handed over when the tag next checks in, which the AP's
@@ -69,9 +81,9 @@ the tag, so it checks in immediately and reports the press; that is the one path
 that is not delayed by the sleep schedule.
 
 The Flow treats a press as "I have seen this", not as "switch the lamp off". It
-stores the alarm's signature - the sorted names of whatever is out of bounds - in
-`vibble_ack_sig`, and the condition that decides whether to flash compares the
-current signature against it:
+copies `vibble_drawn_sig` - the sorted names of whatever the panel last drew as
+out of bounds - into `vibble_ack_sig`, and the condition that decides whether to
+flash compares the newly drawn signature against it:
 
 - signature empty: nothing is wrong, the acknowledgement is cleared so a later
   alarm counts as new, and the lamp is switched off

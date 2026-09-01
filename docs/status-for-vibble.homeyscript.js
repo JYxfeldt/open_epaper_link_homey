@@ -247,6 +247,14 @@ if (SCREEN === '10') {
   const LL = 10, LV = 110;
   const DEV_Y = [126, 148];
   const dev = coldDeviations();
+
+  // Publish what this screen is about to draw. The lamp reads this rather than
+  // re-reading the sensors, so it cannot contradict the panel the way it did on
+  // 31 August, when an eleven minute old render still said "Alla OK" while the
+  // lamp correctly flashed for a fridge at 7.8 C.
+  try {
+    await global.set('vibble_drawn_sig', dev.map(d => d.name).sort().join(','));
+  } catch (err) { /* not fatal, the board still draws */ }
   t = smallHeader('VITVAROR', BIG, 30);
   APPLIANCES.forEach((a, i) => {
     const y = 38 + i * 22;
