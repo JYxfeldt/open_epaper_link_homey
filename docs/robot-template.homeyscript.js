@@ -21,8 +21,12 @@ const BIG = 'bahnschrift30', MID = 'bahnschrift20', SMALL = 't0_14b_tf';
 // to solve a width problem, but they solved it by shrinking the state name -
 // and the state is the one thing worth reading. Stacked two lines each, the
 // state gets 269 px, which holds "Parkerad i basen" comfortably.
+// The detail line was set in bahnschrift20 two pixels below its own status and
+// three above the next one, so it read as belonging to neither. In the small
+// font it fits with a 3 px gap inside the block and 10 px between blocks, which
+// is what makes the pairing legible.
 const NAME_X = 6, VALUE_X = 110;
-const ROW_Y = [34, 78, 120];
+const ROW_Y = [34, 78, 122];
 const MAX_NAME = 10, MAX_BIG = 18, MAX_MID = 28;
 
 // HomeyScript runs in UTC; clock times must be formatted in Homey's timezone.
@@ -204,7 +208,8 @@ cols.forEach((c, i) => {
   const colour = c.red ? RED : BLACK;
   t.push({ text: [NAME_X, y + 4, fit(c.name, MAX_NAME), MID, colour] });
   t.push({ text: [VALUE_X, y, fit(c.status, MAX_BIG), BIG, colour] });
-  if (c.det) t.push({ text: [VALUE_X, y + 23, fit(c.det, MAX_MID), MID, colour] });
+  // t0_14b_tf takes a baseline, not a top: ink runs y-11..y-1.
+  if (c.det) t.push({ text: [VALUE_X, y + 35, fit(c.det, MAX_MID), SMALL, colour] });
 });
 
 // The LED must never contradict the screen. On Display 11 the lamp and the board

@@ -53,7 +53,10 @@ const VP_E  = '74c0d450-7f13-425a-b3cc-fd2e0bed0acc';
 const VP_G  = '5ba80cad-900c-4178-a387-e1c9a24d6e9b';
 
 const MODE = { heat:'Värme', cool:'Kyla', auto:'Auto', off:'Av', fan:'Fläkt', dry:'Avfukt' };
-const deg = v => (v === null ? '-' : v + ' °C');
+// Swedish uses a decimal comma. The boards were printing "15.6 °C" while the
+// robot and energy boards printed "25,2 kWh", which looked like two systems.
+const sv = v => String(v).replace('.', ',');
+const deg = v => (v === null ? '-' : sv(v) + ' °C');
 const pump = id => {
   const t = cap(id, 'target_temperature');
   const m = cap(id, 'thermostat_mode');
@@ -158,7 +161,7 @@ function coldDeviations() {
     const t = cap(row[0], 'measure_temperature');
     if (t === null) continue;
     const bad = row[2] === 'fridge' ? (t >= 7) : (t > -16);
-    if (bad) dev.push({ name: row[1], temp: t + ' °C' });
+    if (bad) dev.push({ name: row[1], temp: sv(t) + ' °C' });
   }
   return dev;
 }
@@ -323,7 +326,7 @@ if (SCREEN === '10') {
   const TITLE = 'Status för Vibble', TITLE_X = 88;
   const LINE_TOP = 38, LINE_BOT = 232;
   const { hi, lo } = await outdoorRange();
-  const outdoor = (hi === null || lo === null) ? '-' : hi + '/' + lo;
+  const outdoor = (hi === null || lo === null) ? '-' : `${sv(hi)}/${sv(lo)}`;
   const dev = coldDeviations();
   const g = generalRows();
 

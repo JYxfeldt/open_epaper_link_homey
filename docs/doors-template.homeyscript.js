@@ -12,21 +12,26 @@ const BLACK = 1, RED = 2;
 const BIG = 'bahnschrift30', MID = 'bahnschrift20', SMALL = 't0_14b_tf';
 
 // name, contact device, lock device (optional)
+// Names are capped at nine characters: measured on the panel, bahnschrift20 runs
+// about 9.7 px per character, so "Garagedörr" and "Redskapsbod" ran into the
+// state column and rendered as "GaragedörrLåst" and "RedskapsboStängd".
 const DOORS = [
   ['Ytterdörr', '78cbf17c-259d-4a76-8656-cfb35ff79a52', 'b18c6bf4-9708-4451-bed4-16cff0ea0baf'],
   ['Altandörr', 'b6df8bf4-f49e-411a-92c2-651a6aa9c9e6', null],
   ['Glasrum', '58584136-bf1c-4afe-9a66-849d3c2c9141', null],
-  ['Garagedörr', '85fdc1ae-1dd8-4f2f-97e3-f4c53a0e4f2d', '9c1111bc-d194-457e-a65a-fab06b156254'],
+  ['Garage', '85fdc1ae-1dd8-4f2f-97e3-f4c53a0e4f2d', '9c1111bc-d194-457e-a65a-fab06b156254'],
   ['Gästrum', '508b1b39-2d04-4799-90f0-3b3fb1b818d3', null],
   ['Gäststuga', '0a505a7d-6247-425b-a990-547ade1ced6b', null],
-  ['Redskapsbod', 'cb1bdf5c-0bb6-4f14-be9b-8e603f000337', null],
+  ['Bod', 'cb1bdf5c-0bb6-4f14-be9b-8e603f000337', null],
   ['Soprum', 'a67e4d93-aeb8-4b93-a715-fac9a2783744', null],
 ];
 // The toilet door is an interior door that stands open most of the time, which
 // would make "1 öppen" permanent noise. Left out until Jonas says otherwise.
 // ['Toalett', 'eb86b118-80e2-4bfb-b1c1-910a406d23af', null],
 
-const COL_X = [[8, 112], [200, 304]];
+// Nine characters is about 87 px, so the state column starts at 104 and 296,
+// leaving a real gap rather than the two pixels the first version had.
+const COL_X = [[8, 104], [200, 296]];
 const ROW_Y = [40, 64, 88, 112];
 
 let TZ = 'Europe/Stockholm';
@@ -53,8 +58,11 @@ const rows = DOORS.map(([name, contactId, lockId]) => {
   return { name, state: 'Stängd', red: false, open: false };
 });
 
+// bahnschrift30 rendered "DÖRRAR" as "DORRAR" - it has no capital Ö. Mixed case
+// is the workaround; whether it carries a lower case ö is being probed on
+// Display 06, and PORTAR is the fallback if it does not.
 const t = [
-  { text: [10, 2, 'DÖRRAR', BIG, BLACK] },
+  { text: [10, 2, 'Dörrar', BIG, BLACK] },
   { text: [330, 16, hhmm(new Date()), SMALL, BLACK] },
   { line: [5, 30, 379, 30, BLACK] },
   { line: [192, 34, 192, 130, BLACK] },
