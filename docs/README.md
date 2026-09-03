@@ -44,6 +44,31 @@ screen:
 All seven cold appliances fit in the packed form, so the last case is only a
 safety net.
 
+### Refuse collection
+
+The trash app's own Flow card only answers today, tomorrow and the day after,
+which is why the board said "ingen hämtning" for weeks at a stretch. The schedule
+itself is fully specified in the app's settings under `manualEntryData`, so the
+next date is computed from that instead:
+
+| Bin | Fractions | Cycle |
+|---|---|---|
+| fyrfack 1 | kompost (GFT) + restavfall (REST) | every 2 weeks from 2026-05-04, Mondays |
+| fyrfack 2 | plast (PLASTIC) + kartong (PAPIER) | every 4 weeks from 2026-05-11, Mondays |
+
+Only the next collection is shown - "Sopor: fyrfack 1 om 4 dagar" - because
+fyrfack 2 is often a month out and would be noise. The two never fall on the same
+day, but if they ever did they are listed together as "fyrfack 1 + 2".
+
+Doing this in the template script retired the two `days_to_collect` action cards
+per screen, four in all, and the Flow went from 48 cards to 44.
+
+One trap worth recording: the argument fields cannot be edited by splitting on
+"|". The other token strings contain pipes of their own, as in
+`[[homey:app:com.athom.homeyscript|DaysUntilPostalDelivery]]`, which is only safe
+because Homey substitutes them before the script sees the argument. Removing the
+two trash tokens by exact text leaves the separators intact.
+
 Display 9 carries the sunrise and sunset times. They come from Homey's own cron
 manager as `[[homey:manager:cron|sunrise]]` and `|sunset`, already formatted as
 local `HH:MM`, so unlike times the script works out itself they need no timezone

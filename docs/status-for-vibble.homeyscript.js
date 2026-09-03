@@ -168,7 +168,65 @@ function coldDeviations() {
 const coldSummary = n => (n ? n + ' avvikelse' + (n > 1 ? 'r' : '') : 'Alla OK');
 
 // ---- general information ------------------------------------------------
-function generalRows() {
+// ---- refuse collection --------------------------------------------------
+// The trash app's own Flow card only answers today, tomorrow and the day after,
+// which is why the board used to say nothing but "ingen hämtning" for weeks at a
+// time. The schedule itself is fully specified in the app's settings, so the
+// next date is computed from that instead and the two action cards it needed are
+// gone.
+//
+// Two four-compartment bins, each holding two fractions on its own cycle:
+//   Fyrfack 1  kompost + restavfall   every 2 weeks from 2026-05-04, Mondays
+//   Fyrfack 2  plast + kartong        every 4 weeks from 2026-05-11, Mondays
+// They never fall on the same day, but if they ever did they are listed as one.
+const BINS = [
+  { name: 'fyrfack 1', types: ['GFT', 'REST'] },
+  { name: 'fyrfack 2', types: ['PLASTIC', 'PAPIER'] },
+];
+
+async function nextCollection() {
+  let manual;
+  try {
+    const s = await Homey.apps.getAppSettings({ id: 'com.trashchecker' });
+    manual = s && s.manualEntryData;
+  } catch (err) {
+    return null;
+  }
+  if (!manual) return null;
+
+  const midnight = new Date(new Date().toLocaleString('en-US', { timeZone: TZ }));
+  midnight.setHours(0, 0, 0, 0);
+
+  const nextFor = (type) => {
+    const e = manual[type];
+    if (!e || e.option === '-1' || !e.startdate) return null;
+    const weeks = Number(e.option);
+    if (!isFinite(weeks) || weeks <= 0) return null;
+    const start = new Date(`${e.startdate}T00:00:00`);
+    if (Number.isNaN(start.getTime())) return null;
+    const step = weeks * 7 * 86400000;
+    if (start >= midnight) return start;
+    return new Date(start.getTime() + Math.ceil((midnight - start) / step) * step);
+  };
+
+  const due = [];
+  for (const b of BINS) {
+    const dates = b.types.map(nextFor).filter(Boolean).sort((a, z) => a - z);
+    if (dates.length) due.push({ name: b.name, at: dates[0] });
+  }
+  if (!due.length) return null;
+
+  due.sort((a, b) => a.at - b.at);
+  const soonest = due[0].at.getTime();
+  const together = due.filter((d) => d.at.getTime() === soonest);
+  // "fyrfack 1 + 2" rather than repeating the word when they coincide.
+  const label = together.length > 1
+    ? `fyrfack ${together.map((d) => d.name.replace('fyrfack ', '')).join(' + ')}`
+    : together[0].name;
+  return { label, days: Math.round((soonest - midnight.getTime()) / 86400000) };
+}
+
+async function generalRows() {
   const namnsdag = [pick(1), pick(2)].filter(Boolean).join(' och ') || 'ingen';
   const postDays = pick(3), postDate = pick(4);
   let post;
@@ -178,14 +236,13 @@ function generalRows() {
   else post = 'om ' + postDays + ' dagar';
   if (post !== 'okänt' && postDate && postDays !== '0' && postDays !== '1') post += ' (' + postDate + ')';
 
-  // The trash app returns the word "ingenting" rather than an empty string when
-  // nothing is collected, so it has to be treated as "nothing" explicitly.
-  const none = s => !s || /^ingenting$/i.test(s);
-  const wToday = pick(5), wTomorrow = pick(6);
+  const next = await nextCollection();
   let sopor;
-  if (!none(wToday)) sopor = 'idag - ' + wToday;
-  else if (!none(wTomorrow)) sopor = 'imorgon - ' + wTomorrow;
-  else sopor = 'ingen hämtning';
+  if (!next) sopor = 'okänt';
+  else if (next.days === 0) sopor = `${next.label} idag`;
+  else if (next.days === 1) sopor = `${next.label} imorgon`;
+  else if (next.days === 2) sopor = `${next.label} i övermorgon`;
+  else sopor = `${next.label} om ${next.days} dagar`;
 
   return { namnsdag, post, sopor };
 }
@@ -309,7 +366,7 @@ if (SCREEN === '10') {
 
 } else if (SCREEN === '9') {
   // general information, three lines only, so they can be set larger
-  const g = generalRows();
+  const g = await generalRows();
   const sunrise = pick(7), sunset = pick(8);
   // a plain hyphen, because t0_14b_tf and bahnschrift have no en dash glyph
   const sun = (sunrise && sunset) ? sunrise + ' - ' + sunset : 'okänt';
@@ -328,7 +385,7 @@ if (SCREEN === '10') {
   const { hi, lo } = await outdoorRange();
   const outdoor = (hi === null || lo === null) ? '-' : `${sv(hi)}/${sv(lo)}`;
   const dev = coldDeviations();
-  const g = generalRows();
+  const g = await generalRows();
 
   t = [
     { text: [TITLE_X, 4, TITLE, BIG, BLACK] },
