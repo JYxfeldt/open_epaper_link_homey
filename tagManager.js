@@ -4,6 +4,7 @@ const fs = require('fs');
 const { Jimp } = require('jimp');
 const axios = require('axios');
 const { decodeRawImage } = require('./lib/rawImage');
+const { describeDisplay } = require('./lib/displayInfo');
 
 // A tag reports why it woke up on every check-in. Pressing a button is one of
 // the reasons, which is how a press reaches the AP at all: the tag has no
@@ -95,7 +96,7 @@ class TagManager {
       await this.UpdateTagImage(device, tag, tagtype);
     }
 
-    await this.updateInfoSettings(device, tag, settings);
+    await this.updateInfoSettings(device, tag, settings, tagtype);
   }
 
   /**
@@ -106,11 +107,18 @@ class TagManager {
      * writing unconditionally would undo the point of skipping unchanged
      * images.
      */
-  async updateInfoSettings(device, tag, settings) {
+  async updateInfoSettings(device, tag, settings, tagtype) {
     const next = {
       MACAddress: tag.mac,
       lastSeen: this.formatTimestamp(tag.lastseen),
+      ...describeDisplay(tagtype, device.getStoreValue && device.getStoreValue('model')),
     };
+
+    // A tag type that could not be resolved this time must not wipe what an
+    // earlier check-in already filled in.
+    Object.keys(next).forEach((key) => {
+      if (next[key] === '-' && settings[key] && settings[key] !== '-') delete next[key];
+    });
 
     const changed = Object.keys(next).filter((key) => settings[key] !== next[key]);
     if (changed.length === 0) return;
