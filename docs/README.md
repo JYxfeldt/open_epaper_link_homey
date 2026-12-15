@@ -988,6 +988,25 @@ A `.vlw` is six big-endian int32 of header (glyph count, version, size, mbox
 height, ascent, descent) then seven int32 per glyph: codepoint, height, width,
 advance, topExtent, leftExtent, padding.
 
+`docs/measure-text.js` reads that and prints the advance width and ink extents
+of any string. Checked against the panel: "Ingen bil" in bahnschrift30 measures
+114 px of advance and drew 112 px of ink, "Laddare" in bahnschrift20 75 against
+72. The right-side bearing accounts for the difference, so the figure is a safe
+upper bound.
+
+### Reading the framebuffer back off the AP
+
+`docs/panel-probe.js` fetches `/current/<MAC>.raw`, decodes it and writes a PNG,
+plus the ink extents of each text band. The wire format, measured rather than
+documented: **four bytes of little-endian uncompressed length, then a zlib
+stream**, and inside that **six bytes of image header** - `06 a8 00 80 01 01`
+is 168x384, one plane - before the 1-bit rows.
+
+Two traps. A plain `GET` works but `HEAD` returns 404, so a HEAD-first probe
+concludes the file is missing. And the stored portrait must be turned
+**anti-clockwise** to get the landscape the templates are written in; clockwise
+produces a picture that is upside down and reads as garbage.
+
 For **bahnschrift30**: ascent 21, descent 6. The renderer puts the baseline at
 `y + ascent`, so a glyph's ink runs
 
@@ -1147,6 +1166,64 @@ says little, while accumulated energy stays meaningful for hours.
 
 `fit()` truncates every string to the measured column capacity, because an
 overrun is drawn straight through the divider rather than clipped.
+
+### Correction, 2026-11-28: the row is the car's now, and Easee cannot see the cable
+
+Everything in the section below is still true about *why* `charger_status`
+alone is not enough. It is wrong about the fix. `evcharger_charging_state`
+cannot decide whether a cable is in either, and the board went on saying
+"Ingen bil" at a car that had just finished charging.
+
+**The Easee driver sets `plugged_out` when the session ends, not when the
+cable comes out.** Measured on the live charger, car plugged in and full:
+
+| field | value | at |
+|---|---|---|
+| `charger_status` | `Completed` | 05:48:19.324Z |
+| `evcharger_charging` | `false` | 05:48:19.342Z |
+| `evcharger_charging_state` | `plugged_out` | 05:48:19.352Z |
+| BYD ATTO 3 `ev_charging_state` | **`plugged_in`** | 05:50:30Z |
+
+Twenty-eight milliseconds across the three Easee fields: one event, the end
+of the session. Not frozen data this time - `measure_current` had moved
+within the hour and Insights showed charge cycles through the night. The
+field itself is the lie.
+
+This is the Display 11 `remaining_time: null` bug one layer lower. There our
+code mistook a finished state for no state; here the driver does. **A field
+that describes a process cannot also describe the absence of the process**,
+and no amount of careful reading fixes a source that conflates them.
+
+So the row now reads the **BYD ATTO 3** first, which exposes the same five
+enum ids in `ev_charging_state` and can actually see its own cable. The
+charger adds kWh and amperes, and keeps outright precedence for `Offline`
+and `Error`. The name on the panel went from "Laddare" to "Bilen"; the Homey
+device was already called "Billaddare" and was not touched.
+
+| mode | state (bahnschrift30) | detail |
+|---|---|---|
+| away | `Borta` | `78 %, 310 km` |
+| home, no cable | `Hemma` | `78 %, 310 km` |
+| plugged in, waiting | `Ansluten` | `78 %, väntar` |
+| charging | `Laddar 78 %` | `12,4 kWh, klar 14:30` |
+| finished | `Fulladdad` | `100 %, 24 kWh` |
+
+The `connected && !charging && completed` branch that drew "Fulladdad" was
+**dead code** until now: Easee never reports `plugged_in` and `Completed` at
+the same time, so the condition could not be satisfied. With the car as the
+source for the cable it finally fires, and it is what the panel draws today.
+It was made to work rather than removed.
+
+`byd_location` is raw `"57.60403, 18.25059"` and nothing else, so where the
+car is cannot be written in words from the template. The BYD app knows the
+distance from home - its diagnostics label says "0.01 km from home" - but
+that is a device setting, and HomeyScript has neither `getSettings()` nor
+`Homey.geolocation`. A place name would need a geocoding service outside
+Homey. Not built.
+
+Liveness is now checked on both sides: `measure_voltage` is the charger's
+heartbeat and `byd_last_update` the car's, both rewritten on every poll. Six
+hours of silence on both at once gives "Okänd / bil- och laddardata gammal".
 
 ### The charger row: read the cable, not the status
 

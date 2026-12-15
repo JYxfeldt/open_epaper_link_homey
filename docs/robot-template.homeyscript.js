@@ -1,26 +1,27 @@
 // Builds the OpenEPaperLink JSON template for the robot board on Display 08.
 //
-// Layout E, chosen after rendering five candidates on the real panel: three
-// columns, each with the name on top, one key figure large, and the state in
-// smaller text underneath where a long word can wrap without hurting.
+// Three full-width rows, one per machine: the name small on the left, the state
+// large beside it, and a detail line small underneath. Chosen after rendering
+// five candidates on the real panel and measuring the ink.
 //
 // Geometry is measured, not estimated. On this panel (M3 2.9", 384x168 logical)
-// bahnschrift30 runs about 14.8 px per character and bahnschrift20 about 9.2, so
-// a 124 px column holds roughly 8 and 13 characters respectively. fit() enforces
-// that, because a string that overruns is drawn straight through the divider.
+// the name column is 104 px and the state 269 px, and the exact advance widths
+// come from the AP's own .vlw font files. fit() is the backstop, because a
+// string that overruns is drawn straight through the divider.
 
 const HUBERT = '99145c41-e510-4b2a-89dc-856a5540a29e';
 const OLOF = '9ebb82a9-7267-422e-ab4c-356c3586c301';
 const CHARGER = 'cd7433d7-d8ca-4f68-aa8d-81d4cae72e76';
+const CAR = 'c6aa5f02-45ed-4da0-bfa7-4062684072e1'; // BYD ATTO 3
 const VAC_DATE_VAR = 'Senaste dammsugning övervåning';
 
 const BLACK = 1, RED = 2;
 const BIG = 'bahnschrift30', MID = 'bahnschrift20', SMALL = 't0_14b_tf';
 
-// Three full-width rows rather than three columns. The columns were introduced
-// to solve a width problem, but they solved it by shrinking the state name -
-// and the state is the one thing worth reading. Stacked two lines each, the
-// state gets 269 px, which holds "Parkerad i basen" comfortably.
+// The columns this replaced were introduced to solve a width problem, but they
+// solved it by shrinking the state name - and the state is the one thing worth
+// reading. Stacked two lines each, the state gets 269 px, which holds
+// "Parkerad i basen" comfortably.
 // The detail line was set in bahnschrift20 two pixels below its own status and
 // three above the next one, so it read as belonging to neither. In the small
 // font it fits with a 3 px gap inside the block and 10 px between blocks, which
@@ -165,38 +166,39 @@ async function olof() {
   };
 }
 
-// ---- The car charger (Easee) --------------------------------------------
-// kWh rather than kW: the board updates rarely, so an instantaneous power
-// reading says little while accumulated energy stays meaningful for hours.
+// ---- The car (BYD ATTO 3), with the charger as an addition --------------
+// This row is about the car first. The charger only adds to it, and only while
+// a cable is in.
 //
-// Whether a car is connected comes from evcharger_charging_state, NOT from
-// charger_status. This row used to read charger_status alone and map "Standby"
-// to "Ingen bil", which is wrong: Standby means the charger is idle, and it is
-// idle both when nothing is plugged in and when a car is connected but waiting -
-// finished, or scheduled for later. That is how the board came to say "Ingen
-// bil" with the car sitting in the charger. Only the charging state
-// distinguishes plugged_out from the four plugged_in variants.
+// Why the car and not the charger decides whether a cable is in: the Easee
+// driver sets evcharger_charging_state to "plugged_out" the moment a session
+// ENDS, with the cable still in the car. Measured on 2026-11-28:
 //
-// Measured with the car plugged in and waiting: charger_status "Paused",
-// evcharger_charging_state "plugged_in_paused". So charger_status still refines
-// what kind of connected this is, but it may not decide whether a cable is in.
+//   charger_status           -> "Completed"    at 05:48:19.324Z
+//   evcharger_charging       -> false          at 05:48:19.342Z
+//   evcharger_charging_state -> "plugged_out"  at 05:48:19.352Z
+//   BYD ev_charging_state    ->  "plugged_in"  at 05:50:30Z
+//
+// Twenty-eight milliseconds apart: one event, the end of the session, not a
+// cable being pulled. So "plugged_out" from Easee means "no session", not "no
+// car", and the board drew "Ingen bil" at a car that had just finished
+// charging. This is the same shape as the Home Connect bug on Display 11 -
+// a FINISHED state mistaken for NO state - one layer lower: our reading of the
+// field was faithful, the field itself is the lie.
+//
+// The car's own ev_charging_state uses the same five enum ids and is believed
+// first. Easee is kept as the fallback for when the car is unreachable, and
+// keeps outright precedence for Offline and Error, which describe the charger
+// itself and say nothing about the car at all.
 const PLUG_STATE = {
-  plugged_out: { status: 'Ingen bil', connected: false },
-  plugged_in: { status: 'Ansluten', connected: true },
-  plugged_in_paused: { status: 'Ansluten, väntar', connected: true },
-  plugged_in_charging: { status: 'Laddar', connected: true, charging: true },
-  plugged_in_discharging: { status: 'Urladdar', connected: true, charging: true },
+  plugged_out: { connected: false },
+  plugged_in: { connected: true },
+  plugged_in_paused: { connected: true },
+  plugged_in_charging: { connected: true, charging: true },
+  plugged_in_discharging: { connected: true, charging: true },
 };
 // These describe the charger itself and outrank anything about the cable.
 const CHARGER_FAULT = { offline: 'Offline', error: 'FEL', 5: 'FEL', 0: 'Offline' };
-// Fallback only, for the case where evcharger_charging_state is missing. It
-// deliberately does not claim "Ingen bil" for standby, because it cannot know.
-const CHARGER_STATE = {
-  0: 'Offline', 1: 'Laddare ledig', 2: 'Pausad', 3: 'Laddar',
-  4: 'Fulladdad', 5: 'FEL', 6: 'Ansluten',
-  offline: 'Offline', standby: 'Laddare ledig', paused: 'Pausad',
-  charging: 'Laddar', completed: 'Fulladdad', error: 'FEL', car_connected: 'Ansluten',
-};
 
 // The Easee app can stop delivering while Homey still reports the device as
 // available, with no warning and the app "running". It did exactly that for four
@@ -212,72 +214,96 @@ const CHARGER_STATE = {
 //
 // Six hours, not one: the reading is an integer, so it could plausibly hold one
 // value for a while, and the failure this guards against lasted four days.
-const CHARGER_STALE_MS = 6 * 3600 * 1000;
-function chargerDataStale() {
-  const o = capObj(CHARGER, 'measure_voltage');
+const STALE_MS = 6 * 3600 * 1000;
+function staleSince(id, capability) {
+  const o = capObj(id, capability);
   if (!o || !o.lastUpdated) return false; // cannot tell; do not cry wolf
-  return Date.now() - new Date(o.lastUpdated).getTime() > CHARGER_STALE_MS;
+  return Date.now() - new Date(o.lastUpdated).getTime() > STALE_MS;
 }
+// measure_voltage is the charger's heartbeat; byd_last_update is the car's. Both
+// are rewritten on every poll whatever else is happening, which is what makes
+// them usable as liveness. A state field sitting still proves nothing.
+const chargerDataStale = () => staleSince(CHARGER, 'measure_voltage');
+const carDataStale = () => staleSince(CAR, 'byd_last_update');
 
-function charger() {
+function car() {
+  const NAME = 'Bilen';
+  const carOut = carDataStale();
+  const chargerOut = chargerDataStale();
+
   // Say "unknown" rather than assert a four-day-old state as current fact.
   // Deliberately not red: a quiet integration is not a robot fault, and the LED
   // reads the same flags.
-  if (chargerDataStale()) {
-    return { name: 'Laddare', status: 'Okänd', det: 'laddardata gammal', red: false };
+  if (carOut && chargerOut) {
+    return { name: NAME, status: 'Okänd', det: 'bil- och laddardata gammal', red: false };
   }
+
   const rawStatus = cap(CHARGER, 'charger_status');
   const statusKey = String(rawStatus == null ? '' : rawStatus).toLowerCase().replace(/\s+/g, '_');
-  const rawPlug = cap(CHARGER, 'evcharger_charging_state');
-  const plugKey = String(rawPlug == null ? '' : rawPlug).toLowerCase();
-  const plug = PLUG_STATE[plugKey] || null;
+  const fault = chargerOut ? null : (CHARGER_FAULT[statusKey] || CHARGER_FAULT[rawStatus] || null);
 
-  let status;
-  let connected = false;
-  let charging = false;
-  const fault = CHARGER_FAULT[statusKey] || CHARGER_FAULT[rawStatus] || null;
-
-  if (fault) {
-    // Offline or a fault says nothing trustworthy about the cable, so say that
-    // and nothing more.
-    status = fault;
-  } else if (plug) {
-    connected = plug.connected;
-    charging = plug.charging === true;
-    status = plug.status;
-    // A connected car that is done is worth distinguishing from one still
-    // waiting to start.
-    if (connected && !charging && (statusKey === 'completed' || rawStatus === 4)) status = 'Fulladdad';
-  } else {
-    // No charging state at all - fall back, but do not invent "Ingen bil".
-    status = CHARGER_STATE[statusKey] || CHARGER_STATE[rawStatus] || fit(rawStatus || 'Okänd', MAX_BIG);
-    charging = statusKey === 'charging' || rawStatus === 3;
-  }
-  // evcharger_charging is a separate boolean and can lag; treat it as corroboration.
-  if (cap(CHARGER, 'evcharger_charging') === true) charging = true;
+  const pct = cap(CAR, 'measure_battery');
+  const pctText = typeof pct === 'number' ? `${Math.round(pct)} %` : null;
+  const km = cap(CAR, 'byd_range');
+  const toFull = cap(CAR, 'byd_time_to_full');
 
   // meter_power.lastCharge is the running total of the CURRENT session while one
   // is open, and the previous session's total once it closes. It resets to 0
   // when a new session starts, so "senast 0 kWh" would be a lie about a car that
   // has just been plugged in.
-  const kwh = cap(CHARGER, 'meter_power.lastCharge');
+  const kwh = chargerOut ? null : cap(CHARGER, 'meter_power.lastCharge');
   // Above 99 kWh the decimal is dropped rather than the unit being truncated.
   const kwhText = kwh === null ? null
     : (kwh >= 100 ? String(Math.round(kwh)) : String(Math.round(kwh * 10) / 10).replace('.', ','));
   const amps = cap(CHARGER, 'target_charger_current');
 
-  let det;
-  if (charging && kwh !== null && kwh > 0) det = `${kwhText} kWh hittills`;
-  else if (charging && amps !== null) det = `laddar med ${amps} A`;
-  else if (kwh !== null && kwh > 0) det = `senast ${kwhText} kWh`;
-  else if (connected) det = 'inget laddat än';
-  else det = '';
+  // The car is believed about the cable; Easee only answers when the car cannot.
+  const carPlug = PLUG_STATE[String(cap(CAR, 'ev_charging_state') || '').toLowerCase()] || null;
+  const easeePlug = PLUG_STATE[String(cap(CHARGER, 'evcharger_charging_state') || '').toLowerCase()] || null;
+  const plug = (!carOut && carPlug) || (!chargerOut && easeePlug) || null;
 
-  return { name: 'Laddare', status, det, red: status === 'FEL' || status === 'Offline' };
+  const connected = plug ? plug.connected === true : false;
+  // evcharger_charging is a separate boolean and can lag; treat it as corroboration.
+  const charging = (plug && plug.charging === true) || (!chargerOut && cap(CHARGER, 'evcharger_charging') === true);
+  // Completed is how the charger reports a finished session, and with the car as
+  // the source for "a cable is in" this finally has something to combine with.
+  // It used to be unreachable: Easee never reports plugged_in and Completed at
+  // the same time, so the branch that needed both could not fire.
+  const full = (statusKey === 'completed' || rawStatus === 4) || (typeof pct === 'number' && pct >= 99);
+
+  let status, det;
+  if (fault) {
+    // Offline or a fault says nothing trustworthy about the car, so say that
+    // and nothing more.
+    status = fault;
+    det = '';
+  } else if (charging) {
+    status = pctText ? `Laddar ${pctText}` : 'Laddar';
+    if (typeof toFull === 'number' && toFull > 0) {
+      const done = hhmm(new Date(Date.now() + toFull * 60000));
+      det = kwhText ? `${kwhText} kWh, klar ${done}` : `klar ${done}`;
+    } else if (kwhText && kwh > 0) det = `${kwhText} kWh hittills`;
+    else if (amps !== null) det = `laddar med ${amps} A`;
+    else det = 'inget laddat än';
+  } else if (connected && full) {
+    status = 'Fulladdad';
+    det = [pctText, kwhText && kwh > 0 ? `${kwhText} kWh` : null].filter(Boolean).join(', ');
+  } else if (connected) {
+    status = 'Ansluten';
+    det = [pctText, 'väntar'].filter(Boolean).join(', ');
+  } else {
+    // byd_location is raw "lat, long" and nothing else - see the note in
+    // README.md - so where the car is cannot be written in words from here.
+    status = cap(CAR, 'byd_at_home') === true ? 'Hemma' : 'Borta';
+    det = [pctText, typeof km === 'number' ? `${Math.round(km)} km` : null].filter(Boolean).join(', ');
+  }
+
+  if (carOut && !det) det = 'bildata gammal';
+  return { name: NAME, status, det, red: status === 'FEL' || status === 'Offline' };
 }
 
 // ---- draw ----------------------------------------------------------------
-const cols = [hubert(), await olof(), charger()];
+const cols = [hubert(), await olof(), car()];
 
 const t = [
   { text: [10, 2, 'ROBOTAR', BIG, BLACK] },
