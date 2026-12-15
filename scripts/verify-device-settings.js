@@ -125,6 +125,21 @@ const tag = (over = {}) => ({
   await m7.processTagUpdate(d7, tag({ lastseen: 0 }), TAG_TYPE);
   checks.push(['a tag never seen shows a dash', d7.settings.lastSeen === '-']);
 
+  // Display size, model, colours and rotation always get a value
+  const m8 = makeManager();
+  const d8 = makeDevice({});
+  await m8.processTagUpdate(d8, tag(), { ...TAG_TYPE, name: 'M2 2.9"', colortable: { white: [255, 255, 255], black: [0, 0, 0], red: [255, 0, 0] }, rotatebuffer: 1 });
+  checks.push(['display size shows inches and pixels', d8.settings.displaySize === '2.9" (296 × 128 px)']);
+  checks.push(['display colours are listed', d8.settings.displayColours === 'white, black, red']);
+  checks.push(['display rotation is in degrees', d8.settings.displayRotation === '90°']);
+
+  const d9 = makeDevice({});
+  await m8.processTagUpdate(d9, tag(), null);
+  checks.push(['an unknown tag type falls back to dashes', d9.settings.displaySize === '-' && d9.settings.displayModel === '-']);
+  const d10 = makeDevice({ displaySize: '2.9" (296 × 128 px)' });
+  await m8.processTagUpdate(d10, tag(), null);
+  checks.push(['an unknown tag type keeps an earlier size', d10.settings.displaySize === '2.9" (296 × 128 px)']);
+
   console.log(`temperature 21 with offset -2.5 -> ${d1.capabilities.measure_temperature}`);
   console.log(`last seen rendered as           -> ${seen}`);
   console.log('');
