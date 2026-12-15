@@ -160,7 +160,12 @@ const tag = (over = {}) => ({
   // Display size, model, colours and rotation always get a value
   const mDisp = makeManager();
   const dDisp1 = makeDevice({});
-  await mDisp.processTagUpdate(dDisp1, tag(), { ...TAG_TYPE, name: 'M2 2.9"', colortable: { white: [255, 255, 255], black: [0, 0, 0], red: [255, 0, 0] }, rotatebuffer: 1 });
+  await mDisp.processTagUpdate(dDisp1, tag(), {
+    ...TAG_TYPE,
+    name: 'M2 2.9"',
+    colortable: { white: [255, 255, 255], black: [0, 0, 0], red: [255, 0, 0] },
+    rotatebuffer: 1,
+  });
   checks.push(['display size shows inches and pixels', dDisp1.settings.displaySize === '2.9" (296 × 128 px)']);
   checks.push(['display colours are listed', dDisp1.settings.displayColours === 'white, black, red']);
   checks.push(['display rotation is in degrees', dDisp1.settings.displayRotation === '90°']);
