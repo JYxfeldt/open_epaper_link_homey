@@ -130,17 +130,277 @@ const APPLIANCES = [[WASH, 'Tvätt'], [DRY, 'Tork'], [DISH, 'Disk']];
 // old means the value is a leftover from a selection that was never started.
 const FRESH_MS = 20 * 60 * 1000;
 
-function appliance(id) {
-  const rt = capObj(id, 'bshc_string.remaining_time');
-  if (!rt || rt.value === null || rt.value === undefined || rt.value === '') return 'Ingen körning';
-  // "150:00" is minutes:seconds
-  const mins = parseInt(String(rt.value).split(':')[0], 10);
-  if (!isFinite(mins)) return 'Ingen körning';
-  if (mins <= 0) return 'Färdig';
-  const age = Date.now() - new Date(rt.lastUpdated).getTime();
-  if (!isFinite(age) || age > FRESH_MS) return 'Vald, ej startad';
-  return 'Klar ' + hhmm(new Date(Date.now() + mins * 60000));
+// ==== BEGIN vitvara-klar (delad kod - se docs/vitvara-klar.snippet.js) ====
+// The state the boards used to miss entirely: finished, but nobody has taken
+// the laundry out.
+//
+// Home Connect clears remaining_time to **null** when a programme ends; it
+// never writes "0:00". The old code tested for null first and only then for
+// `mins <= 0`, so the 'Färdig' branch was dead code that could not be reached,
+// and every finished machine fell through to "Ingen körning". Measured on
+// 2026-11-21: the dryer's remaining_time went null at 15:40:49 local and stayed
+// null, and the panel - redrawn in that same minute - printed "Ingen körning".
+//
+// How "finished but not emptied" is detected, having read what these three
+// actually expose rather than assuming a category:
+//
+//   - no programme-state capability exists on any of them. The capability list
+//     is alarm_contact, bshc_string.remaining_time, bshc_string.progress and
+//     remote_control_*, and progress is useless (it freezes at "0%" for the
+//     whole run).
+//   - power is not available either. The energy_power insight log is empty for
+//     all three and energy_value_constant is 0, so they report no consumption
+//     at all. Anything derived from watts is out.
+//   - what is left is the door. Homey's alarm_contact carries it, true being
+//     open. Confirmed against Insights: the washer finished at 12:45:11 and its
+//     door opened at 12:45:50; the dryer's door opened 12:46:19 and shut
+//     12:46:45 as the load went in.
+//
+// So: remaining_time has stopped counting down, and no door event has been
+// recorded since it stopped.
+const DONE_KEY = 'vitvaror_klara';
+// A null remaining_time older than this is treated as an idle machine rather
+// than a finished one, so a value left over from an app reinstall cannot make
+// the board announce a wash that happened in another month. Once a finish is
+// recorded it is kept regardless of age - a machine nobody has opened in two
+// days is still unemptied, and that is worth saying.
+const DONE_SEED_MS = 24 * 60 * 60 * 1000;
+
+// ---- the oven -----------------------------------------------------------
+// The oven is an AEG/Electrolux appliance, not a Home Connect one, and the rule
+// above does not transfer. What it actually reports, read on 2026-11-28:
+//
+//   measure_applianceState  a HUMANISED string: "Ready To Start", not
+//                           READY_TO_START. The applianceState_is condition
+//                           card carries the real enum - ALARM, DELAYED_START,
+//                           END_OF_CYCLE, IDLE, OFF, PAUSED, READY_TO_START,
+//                           RUNNING - so the capability value is normalised
+//                           back before it is compared.
+//   measure_temperature     the real cavity temperature, with a floor: it never
+//                           reports below 30 °C.
+//   measure_doorState       "Open"/"Closed", and NOT usable. It is polled from
+//                           the cloud, and an oven door is opened and shut
+//                           between two polls. Measured: the bake on 25 Nov ran
+//                           from 17:00 (152 °C) to about 17:48 and doorState
+//                           never updated once - its last change was the day
+//                           before. The door test that carries the washing
+//                           machines is structurally wrong here, not merely
+//                           unreliable.
+//   onoff                   does NOT mean "the oven is on". It sits true at
+//                           rest and dips to false in short bursts; it is true
+//                           right now, three days after the last bake.
+//
+// So the signal is END_OF_CYCLE, the manufacturer's own "the programme ended
+// and is waiting". The oven leaves that state by itself as soon as anyone
+// touches it, so no door test is needed: the state IS "finished and unhandled".
+//
+// Temperature is deliberately NOT part of the detection. Measured cooling after
+// 150 °C: 17:00 152, 18:00 98, 19:00 56, 20:00 34, 21:00 30. Three hours to
+// room temperature would flag every single bake for three hours even when the
+// food came out at once. It rides along in the message instead, where it tells
+// you something.
+const OVEN = '3ee3e950-f613-4e83-ae02-40c0c67d8e0f';
+
+// APPLIANCES is the three Home Connect machines, which is what Display 11
+// draws. ALL_APPLIANCES adds the oven and is what Display 14, the state and the
+// reminder use. The split is a layout fact, not a second rule - both lists go
+// through the same functions below.
+//
+// An earlier note here claimed a fourth row "does not fit" on Display 14. That
+// was wrong, and inherited from the small panels where it is true. Measured on
+// Display 14's own framebuffer: the right column's ink ended at y=152 and the
+// rule sits at y=232, so there were 79 px standing empty. They are not unused -
+// they are RESERVED for the cold-storage rows at 174/194/214, which only appear
+// when something is out of bounds. With everything OK the column looks empty,
+// which is exactly what the photo showed.
+//
+// Keeping the 24 px pitch and adding a row would push the last cold row to
+// y=238, past the rule. Dropping the pitch to 20 - the pitch the bottom section
+// of this same panel has always used, measured rows 237-250, 257-270, 277-290
+// with 6 px of white between - fits four appliances plus Kyl/frys at
+// 78/98/118/138/158 and still leaves all three cold rows at 178/198/218, ending
+// 11 px clear of the rule. Nothing is given up.
+//
+// Display 11 genuinely has no room: 168 px tall, rows at 38/60/82, Kyl/frys at
+// 104 and the two alarm rows at 126 and 148. A fourth appliance row would push
+// the last alarm row to 170, off the panel. It keeps three.
+const ALL_APPLIANCES = APPLIANCES.concat([[OVEN, 'Ugn']]);
+
+// "Ready To Start" -> "READY_TO_START". Tolerates the raw form unchanged, so it
+// keeps working if the app ever stops humanising.
+const enumv = v => String(v === null || v === undefined ? '' : v)
+  .trim().toUpperCase().replace(/\s+/g, '_');
+
+// MEASURED 2026-11-28, through a full bake: this oven does NOT pass through
+// END_OF_CYCLE. The logger sampled at 18:27:00 and still saw RUNNING with
+// timeToEnd 2; the app wrote READY_TO_START 35 seconds later. For END_OF_CYCLE
+// to have existed and been overwritten in that gap the Electrolux app would
+// have had to poll the cloud twice in 35 seconds, and it polls about every two
+// minutes - visible in runningTime climbing in steps of two all through the
+// log. The bake on 25 Nov ended the same way. See docs/ugnslogg-2026-11-28.md.
+//
+// So the row must NOT be built on that state. What is left, and what actually
+// works:
+//
+//   RUNNING          with timeToEnd > 0 -> "Körs, klar HH:MM"
+//                    with timeToEnd = 0 -> "Körs". timeToEnd is not broken: it
+//                    is 0 when no timer is set and counts minutes down when one
+//                    is, measured on the same bake.
+//   READY_TO_START   a programme selected but not started, which is what the
+//                    washing machines call "Vald, ej startad".
+//   PAUSED           the only appliance in the house that can report a pause.
+//   DELAYED_START, ALARM, IDLE, OFF  as they come.
+//
+// The END_OF_CYCLE branch is kept because it costs nothing and would be right
+// if another oven, or a firmware update, ever did produce it. It is not what
+// keeps the row alive.
+//
+// There is no "handled" signal at all. Measured at 19:08 with every tray out:
+// READY_TO_START, runningTime 0, timeToEnd 0, cyclePhase None - byte for byte
+// the same reading as the idle hour before the bake started.
+function ovenState(store) {
+  const st = capObj(OVEN, 'measure_applianceState');
+  if (!st) return { kind: 'ingen' };
+  const s = enumv(st.value);
+
+  if (s === 'RUNNING') {
+    const tte = capObj(OVEN, 'measure_timeToEnd');
+    const m = (tte && typeof tte.value === 'number') ? tte.value : 0;
+    return (m > 0) ? { kind: 'kor', done: Date.now() + m * 60000 } : { kind: 'kor' };
+  }
+  if (s === 'PAUSED') return { kind: 'pausad' };
+  if (s === 'DELAYED_START') return { kind: 'senare' };
+  if (s === 'ALARM') return { kind: 'larm' };
+  if (s === 'READY_TO_START') return { kind: 'vald' };
+  if (s !== 'END_OF_CYCLE') return { kind: 'ingen' };   // IDLE, OFF, okänt
+
+  const seen = st.lastUpdated ? new Date(st.lastUpdated).getTime() : NaN;
+  const kept = store[OVEN] && isFinite(store[OVEN].at) ? store[OVEN].at : null;
+  const at = kept !== null ? kept : (isFinite(seen) ? seen : null);
+  if (at === null) return { kind: 'ingen' };
+
+  // Only worth saying when it is still meaningfully warm; 30 is the floor.
+  const t = capObj(OVEN, 'measure_temperature');
+  const grader = (t && typeof t.value === 'number' && t.value > 40) ? Math.round(t.value) : null;
+  return { kind: 'klar', at, grader };
 }
+
+// Reads the persisted finish times. The device does not remember when its
+// programme ended: remaining_time's lastUpdated is that moment, but it is lost
+// if the Home Connect app rewrites the value or restarts, so the moment is
+// copied into the global store the first time it is seen and read back from
+// there afterwards. Same store the LED signature lives in.
+async function doneStore() {
+  try {
+    const v = await global.get(DONE_KEY);
+    return (v && typeof v === 'object') ? v : {};
+  } catch (err) {
+    return {};
+  }
+}
+
+// One appliance, resolved against the store. Returns the state and, when it is
+// 'klar', the moment the programme actually finished.
+function applianceState(id, store) {
+  const rt = capObj(id, 'bshc_string.remaining_time');
+  const door = capObj(id, 'alarm_contact');
+  const raw = rt ? rt.value : null;
+  const rtAt = (rt && rt.lastUpdated) ? new Date(rt.lastUpdated).getTime() : NaN;
+  const doorAt = (door && door.lastUpdated) ? new Date(door.lastUpdated).getTime() : NaN;
+  const has = !(raw === null || raw === undefined || raw === '');
+  // "150:00" is minutes:seconds
+  const mins = has ? parseInt(String(raw).split(':')[0], 10) : NaN;
+
+  if (has && isFinite(mins) && mins > 0) {
+    const age = Date.now() - rtAt;
+    if (!isFinite(age) || age > FRESH_MS) return { kind: 'vald' };
+    return { kind: 'kor', done: Date.now() + mins * 60000 };
+  }
+
+  // Not counting down. Either it never ran, or it has finished.
+  const kept = store[id] && isFinite(store[id].at) ? store[id].at : null;
+  let at = kept;
+  if (at === null && isFinite(rtAt) && (Date.now() - rtAt) <= DONE_SEED_MS) at = rtAt;
+  if (at === null) return { kind: 'ingen' };
+
+  // Any door event after the finish means somebody has been at the machine.
+  // Strictly after: opening the door is usually what *aborts* a programme, so a
+  // door event a second earlier is the cause of the stop, not a response to it.
+  if (isFinite(doorAt) && doorAt > at) return { kind: 'ingen', handled: at };
+
+  return { kind: 'klar', at };
+}
+
+// All three at once, with the store brought up to date in a single write.
+// Publishes two plain tags alongside it so a reminder Flow can read exactly
+// what the board drew instead of re-deriving the rule and drifting away from
+// it, the way the Display 11 lamp drifted from the panel on 31 August.
+async function applianceStates() {
+  const store = await doneStore();
+  const next = {};
+  const out = {};
+  const waiting = [];
+  // ALL_APPLIANCES, not APPLIANCES: the oven is in the state even though it has
+  // no row on either panel. The two kinds are read by different rules because
+  // they report different things, but both end up in one store and one answer.
+  for (const [id, name] of ALL_APPLIANCES) {
+    const st = (id === OVEN) ? ovenState(store) : applianceState(id, store);
+    out[id] = st;
+    if (st.kind === 'klar') {
+      next[id] = { at: st.at, name };
+      if (st.grader !== null && st.grader !== undefined) next[id].grader = st.grader;
+      waiting.push({ name, at: st.at });
+    }
+  }
+  try {
+    await global.set(DONE_KEY, next);
+    await global.set('vitvaror_oklara', waiting.map(w => w.name).sort().join(','));
+    const oldest = waiting.length ? Math.min(...waiting.map(w => w.at)) : 0;
+    await global.set('vitvaror_oklara_minuter',
+      oldest ? Math.floor((Date.now() - oldest) / 60000) : 0);
+  } catch (err) { /* not fatal, the boards still draw */ }
+  return out;
+}
+
+// Every state leads with a different word, so a row can be read from its first
+// word alone: Ingen / Vald / Körs / Färdig.
+//
+// The old wording was ambiguous in exactly one place: "Klar 12:23" meant "will
+// be done at", while the finished state means "was done at". Now "klar" only
+// ever appears inside "Körs, klar 12:23", where "Körs," in front makes it
+// unmistakably a forecast, and the finished row leads with "Färdig".
+//
+// `long` picks the variant by the room the panel has. Widths measured on the
+// real panels, not counted from characters - Display 14's value column is 144 px
+// and Display 11's is 274:
+//   "Ingen körning"       94 px / 120 px  (measured)
+//   "Vald, ej startad"   102 px / 135 px  (measured)
+//   "Slutförd 15:40, ta ur"  136 px       (measured, the old finished wording)
+// "Färdig" is two characters shorter than "Slutförd", so the finished row can
+// only get narrower; "Körs, klar HH:MM" is measured on the glass after this
+// goes out rather than asserted here.
+function applianceText(id, states, long) {
+  const st = states[id] || { kind: 'ingen' };
+  if (st.kind === 'kor') {
+    return st.done ? 'Körs, klar ' + hhmm(new Date(st.done)) : 'Körs';
+  }
+  if (st.kind === 'vald') return 'Vald, ej startad';
+  if (st.kind === 'klar') {
+    return 'Färdig ' + hhmm(new Date(st.at)) + (long ? ', ska hanteras' : ', ta ur');
+  }
+  // Only the oven reaches these. The three Home Connect machines expose no
+  // state field at all - checked across their capabilities, their own flow
+  // cards and the app's cards - so a pause is not observable for them and the
+  // word is deliberately not shown for Tvätt, Tork or Disk.
+  if (st.kind === 'pausad') return 'Pausad';
+  if (st.kind === 'senare') return 'Startar senare';
+  if (st.kind === 'larm') return 'Larm';
+  return 'Ingen körning';
+}
+// ==== END vitvara-klar ====
+
+const APP_STATES = await applianceStates();
+const appliance = (id, long) => applianceText(id, APP_STATES, long);
 
 // ---- cold storage -------------------------------------------------------
 // These now match the alarm Flow exactly, so the board and the notification can
@@ -297,23 +557,85 @@ async function nextCollection() {
   return { label, days: Math.round((soonest - midnight.getTime()) / 86400000) };
 }
 
+// One formatter for both the post row and the refuse row. They used to be
+// written by two separate ladders and drifted into two different styles - the
+// post said "om 2 dagar (2026-11-30)" while the refuse said "i övermorgon" for
+// the same distance in time.
+//
+// The rule, digits first because the number of days is what you actually want
+// to know, and then what goes in brackets:
+//
+//   0 days   "idag"      no bracket. "om 0 dagar" is not Swedish, and a weekday
+//   1 day    "imorgon"   you already know adds nothing.
+//   2-6      the weekday. Always inside the coming week, so it is unambiguous.
+//   7+       the date. At exactly 7 days the weekday is today's own weekday, so
+//            "om 7 dagar (lördag)" would not say which Saturday - which is why
+//            the boundary sits at 7 and not at 8.
+//
+// The date is the full ISO form. It very nearly did not fit, and what made the
+// room was shortening the row's own label rather than the date:
+//
+// Display 09's bottom rows are bahnschrift20 and measure 263 px for a
+// 29-character line, i.e. about 9.1 px per character, against roughly 368 px of
+// usable width. "Sopor: fyrfack 1 om 13 dagar (2026-12-11)" is 41 characters
+// and lands at about 372 - over the edge. Dropping the redundant "Sopor: "
+// prefix, since "Fyrfack 1" already says what the row is about, gives
+// "Fyrfack 1 om 13 dagar (2026-12-11)" at 34 characters and about 308 px, with
+// 60 px to spare. Even the never-yet-seen "Fyrfack 1 + 2" case fits at ~345.
+// Display 14 has 301 px before "Uppd" on that row and the same line is ~236.
+//
+// That is why generalRows returns the refuse row with its label already in it,
+// capitalised, and the two screens print it without a prefix of their own.
+//
+// sv-SE was checked on the Homey rather than assumed: weekday 'long' gives
+// "måndag" and the plain date gives "2026-12-11".
+const dagForm = (days, d) => {
+  if (!isFinite(days) || days < 0) return null;
+  if (days === 0) return 'idag';
+  if (days === 1) return 'imorgon';
+  const txt = 'om ' + days + ' dagar';
+  if (!d || Number.isNaN(d.getTime())) return txt;
+  const inom = days < 7
+    ? d.toLocaleDateString('sv-SE', { timeZone: TZ, weekday: 'long' })
+    : d.toLocaleDateString('sv-SE', { timeZone: TZ });
+  return txt + ' (' + inom + ')';
+};
+
+// Midnight today in Homey's timezone, which is what "days from now" counts from.
+function idagMidnatt() {
+  const m = new Date(new Date().toLocaleString('en-US', { timeZone: TZ }));
+  m.setHours(0, 0, 0, 0);
+  return m;
+}
+
 async function generalRows() {
   const namnsdag = [pick(1), pick(2)].filter(Boolean).join(' och ') || 'ingen';
-  const postDays = pick(3), postDate = pick(4);
-  let post;
-  if (!postDays && postDays !== '0') post = 'okänt';
-  else if (postDays === '0') post = 'idag';
-  else if (postDays === '1') post = 'imorgon';
-  else post = 'om ' + postDays + ' dagar';
-  if (post !== 'okänt' && postDate && postDays !== '0' && postDays !== '1') post += ' (' + postDate + ')';
+
+  // The post app hands over a day count and a date string; the date is only
+  // needed from two days out, and is rebuilt from the count if it is missing.
+  const postDays = Number(pick(3)), postDate = pick(4);
+  let post = 'okänt';
+  if (isFinite(postDays) && pick(3) !== '') {
+    let d = postDate ? new Date(postDate + 'T12:00:00') : null;
+    if (!d || Number.isNaN(d.getTime())) {
+      d = idagMidnatt();
+      d.setDate(d.getDate() + postDays);
+      d.setHours(12, 0, 0, 0);
+    }
+    post = dagForm(postDays, d) || 'okänt';
+  }
 
   const next = await nextCollection();
-  let sopor;
-  if (!next) sopor = 'okänt';
-  else if (next.days === 0) sopor = `${next.label} idag`;
-  else if (next.days === 1) sopor = `${next.label} imorgon`;
-  else if (next.days === 2) sopor = `${next.label} i övermorgon`;
-  else sopor = `${next.label} om ${next.days} dagar`;
+  let sopor = 'okänt';
+  if (next) {
+    const d = idagMidnatt();
+    d.setDate(d.getDate() + next.days);
+    d.setHours(12, 0, 0, 0);
+    // The bin label leads the row and carries it, so it is capitalised and the
+    // screens add no "Sopor:" of their own: "Fyrfack 1 om 2 dagar (måndag)".
+    const namn = next.label.charAt(0).toUpperCase() + next.label.slice(1);
+    sopor = namn + ' ' + dagForm(next.days, d);
+  }
 
   return { namnsdag, post, sopor };
 }
@@ -390,7 +712,9 @@ if (SCREEN === '10') {
   APPLIANCES.forEach((a, i) => {
     const y = 38 + i * 22;
     t.push({ text: [LL, y, a[1], MID, BLACK] });
-    t.push({ text: [LV, y, appliance(a[0]), MID, BLACK] });
+    // Display 11 has 270 px for the value against Display 14's 144, so it gets
+    // the long wording. Same function, same rule - only the sentence differs.
+    t.push({ text: [LV, y, appliance(a[0], true), MID, BLACK] });
   });
   t.push({ text: [LL, 104, 'Kyl/frys', MID, BLACK] });
   t.push({ text: [LV, 104, coldSummary(dev.length), MID, dev.length ? RED : BLACK] });
@@ -444,13 +768,18 @@ if (SCREEN === '10') {
   t = smallHeader('IDAG', BIG, 38);
   t.push({ text: [10, 48, 'Namnsdag: ' + g.namnsdag, MID, BLACK] });
   t.push({ text: [10, 78, 'Post: ' + g.post, MID, BLACK] });
-  t.push({ text: [10, 108, 'Sopor: ' + g.sopor, MID, BLACK] });
+  t.push({ text: [10, 108, g.sopor, MID, BLACK] });
   t.push({ text: [10, 138, 'Sol: ' + sun, MID, BLACK] });
 
 } else {
   // the 400 x 300 summary board, unchanged
   const LL = 10, LV = 100, DIV = 178, RL = 188, RV = 252;
-  const DEV_NAME = RL, DEV_TEMP = 300, DEV_Y0 = 174, DEV_STEP = 20, DEV_MAX = 3;
+  // The right column carries one row more than the left since the oven joined
+  // it, so it runs at a 20 px pitch while the left stays at 24. The numbers
+  // behind that are measured, and written out by ALL_APPLIANCES above.
+  const RSTEP = 20, RY0 = 78;
+  const KYL_Y = RY0 + ALL_APPLIANCES.length * RSTEP;          // 158
+  const DEV_NAME = RL, DEV_TEMP = 300, DEV_Y0 = KYL_Y + RSTEP, DEV_STEP = 20, DEV_MAX = 3;
   // The heading is the date, so its width changes daily and the centring cannot
   // stay a hard-coded 88. These are bahnschrift30's own advance widths, read out
   // of the AP's /fonts/bahnschrift30.vlw (fetch it with /edit?download=, a plain
@@ -503,11 +832,18 @@ if (SCREEN === '10') {
     { text: [LL, 150, 'VP Gillest.', F, BLACK] }, { text: [LV, 150, pump(VP_G), F, BLACK] },
     { text: [LL, 174, 'Ute 24h', F, BLACK] },     { text: [LV, 174, outdoor, F, BLACK] },
 
-    { text: [RL, 78,  'Tvätt', F, BLACK] },    { text: [RV, 78,  appliance(WASH), F, BLACK] },
-    { text: [RL, 102, 'Tork', F, BLACK] },     { text: [RV, 102, appliance(DRY), F, BLACK] },
-    { text: [RL, 126, 'Disk', F, BLACK] },     { text: [RV, 126, appliance(DISH), F, BLACK] },
-    { text: [RL, 150, 'Kyl/frys', F, BLACK] }, { text: [RV, 150, coldSummary(dev.length), F, dev.length ? RED : BLACK] },
   ];
+
+  // Four appliance rows, the oven last, then cold storage. Driven off
+  // ALL_APPLIANCES so the row list and the state cannot disagree about which
+  // machines exist.
+  ALL_APPLIANCES.forEach((a, i) => {
+    const y = RY0 + i * RSTEP;
+    t.push({ text: [RL, y, a[1], F, BLACK] });
+    t.push({ text: [RV, y, appliance(a[0]), F, BLACK] });
+  });
+  t.push({ text: [RL, KYL_Y, 'Kyl/frys', F, BLACK] });
+  t.push({ text: [RV, KYL_Y, coldSummary(dev.length), F, dev.length ? RED : BLACK] });
 
   const shown = dev.length > DEV_MAX ? dev.slice(0, DEV_MAX - 1) : dev.slice(0, DEV_MAX);
   shown.forEach((d, i) => {
@@ -522,7 +858,7 @@ if (SCREEN === '10') {
   t.push({ line: [5, LINE_BOT, 395, LINE_BOT, BLACK] });
   t.push({ text: [LL, 248, 'Namnsdag: ' + g.namnsdag, F, BLACK] });
   t.push({ text: [LL, 268, 'Post: ' + g.post, F, BLACK] });
-  t.push({ text: [LL, 288, 'Sopor: ' + g.sopor, F, BLACK] });
+  t.push({ text: [LL, 288, g.sopor, F, BLACK] });
   t.push({ text: [310, 288, 'Uppd ' + stamp, F, BLACK] });
 }
 
